@@ -1,0 +1,211 @@
+# API contract
+
+Base URL: `https://fincore.tryasp.net` · API reference: `/scalar/v1` · OpenAPI document:
+`/openapi/v1.json`
+
+All request and response bodies are `application/json`. Errors are `application/problem+json`.
+Money is an integer in the currency's minor unit; `125000` is 1,250.00 EGP.
+
+## 1. Authentication
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| POST | `/api/v1/auth/register` | — | Create a customer, returns tokens (201) |
+| POST | `/api/v1/auth/login` | — | Exchange credentials for tokens (200) |
+| POST | `/api/v1/auth/refresh` | — | Rotate a refresh token (200) |
+| POST | `/api/v1/auth/logout` | — | Revoke the session (204) |
+| GET | `/api/v1/auth/me` | Bearer | Read the current user (200) |
+
+```json
+POST /api/v1/auth/register
+{"email":"demo@fincore.dev","password":"Str0ng-Passw0rd!","fullName":"Demo Customer"}
+
+201
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiIs…",
+  "refreshToken": "Yk3…",
+  "tokenType": "Bearer",
+  "expiresIn": 900,
+  "user": {"id":"01a2…","email":"demo@fincore.dev","fullName":"Demo Customer","role":"Customer","createdAt":"2026-12-28T17:36:00+00:00"}
+}
+```
+
+`expiresIn` is seconds. The access token carries `sub`, `email`, `role` and `fullName`.
+
+**Refresh rotation.** Every refresh returns a new refresh token and revokes the presented one.
+Presenting a revoked token revokes the entire family and answers `401 invalid-token`: a stolen
+token is contained at the cost of one sign-in.
+
+## 2. Wallets
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| POST | `/api/v1/accounts` | Bearer | Open a wallet in a currency (201) |
+| GET | `/api/v1/accounts` | Bearer | List your wallets (200) |
+| GET | `/api/v1/accounts/{accountId}` | Bearer | Read one wallet (200) |
+| GET | `/api/v1/accounts/{accountId}/statement` | Bearer | Page through its ledger lines (200) |
+
+Opening a currency twice returns the wallet that already exists, with the same id: the endpoint is
+idempotent by construction, and a partial unique index enforces one open wallet per currency per
+customer.
+
+```json
+POST /api/v1/accounts   {"currency":"EGP"}
+
+201
+{"id":"01a2bdb8-…","code":"ACC-EGP-099334","currency":"EGP","balanceMinor":2375000,
+ "balance":"23750.00","status":"Active","createdAt":"2026-12-28T16:40:00+00:00"}
+```
+
+`balanceMinor` is the number to compute with; `balance` is the same amount formatted for display.
+
+**Statement** returns newest first, keyset-paginated on the line id:
+
+```json
+GET /api/v1/accounts/{id}/statement?limit=2&before=01a2…
+
+200
+{
+  "accountId":"01a2…","code":"ACC-EGP-099334","currency":"EGP","balanceMinor":2364750,
+  "items":[
+    {"lineId":"01a2…","reference":"TRF-20261228-00805DA5","kind":"Transfer","direction":"Debit",
+     "amountMinor":10000,"balanceAfterMinor":2364750,"description":"live check","createdAt":"2026-12-28T17:36:48+00:00"},
+    {"lineId":"01a2…","reference":"DEP-20261228-F7501916","kind":"Deposit","direction":"Credit",
+     "amountMinor":2500000,"balanceAfterMinor":2500000,"description":"Opening balance","createdAt":"2026-12-28T16:40:02+00:00"}
+  ],
+  "nextCursor": null
+}
+```
+
+`limit` is 1–100 (default 20). `nextCursor` is the `lineId` to pass as `before` for the next page;
+`null` means the statement is exhausted.
+
+## 3. Transfers
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| POST | `/api/v1/transfers` | Bearer + `Idempotency-Key` | Move money between two wallets (201 new, 200 replay) |
+| GET | `/api/v1/transfers/{reference}` | Bearer | Read one posting with every line (200) |
+
+```json
+POST /api/v1/transfers
+Idempotency-Key: live-1798479401
+{"fromAccountId":"01a2bdb8-…","toAccountId":"01a2bdb9-…","amountMinor":10000,"currency":"EGP","description":"live check"}
+
+201
+{"reference":"TRF-20261228-00805DA5","kind":"Transfer","fromAccountId":"01a2bdb8-…",
+ "toAccountId":"01a2bdb9-…","amountMinor":10000,"feeMinor":250,"currency":"EGP",
+ "description":"live check","createdAt":"2026-12-28T17:36:48.2294539+00:00","replayed":false}
+```
+
+- **The key is required.** Without it: `400 idempotency-key-required`.
+- **The same key with the same body** answers `200` with `replayed: true` and moves nothing.
+- **The same key with a different body** answers `409 idempotency-key-reuse`.
+- **The fee** is flat per transfer and configured on the host (`Ledger:TransferFeeMinor`, 250 in
+  the deployed demo). The sender pays `amount + fee`; the receiver gets `amount`; the fee account
+  keeps the difference. All three lines are one balanced entry.
+
+`GET /api/v1/transfers/{reference}` returns the posting as written:
+
+```json
+{"reference":"TRF-20261228-00805DA5","kind":"Transfer","description":"live check",
+ "createdAt":"2026-12-28T17:36:48+00:00",
+ "lines":[
+   {"accountId":"01a2bdb8-…","direction":"Debit","amountMinor":10250,"balanceAfterMinor":2364750,"currency":"EGP"},
+   {"accountId":"01a2bdb9-…","direction":"Credit","amountMinor":10000,"balanceAfterMinor":10000,"currency":"EGP"},
+   {"accountId":"01a2…","direction":"Credit","amountMinor":250,"balanceAfterMinor":250,"currency":"EGP"}
+ ]}
+```
+
+## 4. Sandbox funding
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| POST | `/api/v1/accounts/{accountId}/deposits` | Bearer + `X-Sandbox-Secret` | Fund a wallet (201) |
+| POST | `/api/v1/accounts/{accountId}/withdrawals` | Bearer + `X-Sandbox-Secret` | Send money out (201) |
+
+These stand in for a payment provider. The secret is compared in constant time, and when it is not
+configured the endpoints are unavailable rather than open. `Idempotency-Key` is honoured here too.
+
+```json
+POST /api/v1/accounts/{id}/deposits
+X-Sandbox-Secret: …
+{"amountMinor":250000}
+
+201 {"reference":"DEP-20261228-F7501916","amountMinor":250000,"replayed":false}
+```
+
+## 5. Admin
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/v1/admin/accounts` | Bearer + Admin | Every wallet with its owner; `email`, `currency`, `page`, `pageSize` |
+| POST | `/api/v1/admin/accounts/{id}/freeze` | Bearer + Admin | Stop an account moving money |
+| POST | `/api/v1/admin/accounts/{id}/unfreeze` | Bearer + Admin | Let it move again |
+| GET | `/api/v1/admin/ledger/integrity` | Bearer + Admin | Recompute every balance from the ledger |
+
+A frozen account answers `409 account-not-active` on any debit or credit. System accounts cannot be
+frozen (`403 forbidden`): that would stop deposits for every customer at once.
+
+The integrity report, from the deployed database:
+
+```json
+{"isConsistent":true,"accountsChecked":7,"journalEntriesChecked":4,
+ "sumOfAllBalancesMinor":0,"driftedAccounts":[],"unbalancedEntries":[],
+ "checkedAt":"2026-12-28T17:39:00+00:00"}
+```
+
+`sumOfAllBalancesMinor` is zero because every posting has two sides: what the customers hold is
+exactly what the settlement account owes the outside world.
+
+## 6. Health
+
+| Path | Answers |
+| --- | --- |
+| `/health/live` | Is the process alive? Touches nothing. |
+| `/health/ready` | Can it reach the database? A real round trip. |
+
+## 7. Errors
+
+Every error is `application/problem+json`:
+
+```json
+{"type":"urn:fincore:error:insufficient-funds","title":"Insufficient funds","status":409,
+ "detail":"The source account does not hold enough for this amount and the fee.",
+ "instance":"/api/v1/transfers","traceId":"0HN…","code":"insufficient-funds"}
+```
+
+| Code | Status | When |
+| --- | --- | --- |
+| `validation-failed` | 400 | A field is missing or malformed |
+| `invalid-credentials` | 401 | Wrong password, or no such user (the same answer for both) |
+| `unauthorized` / `token-expired` | 401 | No token, or an expired one |
+| `invalid-token` | 401 | Refresh token unknown, revoked, reused, or expired |
+| `forbidden` | 403 | Authenticated, not allowed (admin route, or a system account change) |
+| `not-found` | 404 | No such resource, **or one that is not yours** |
+| `duplicate-email` | 409 | Registration on an existing address |
+| `insufficient-funds` | 409 | Balance cannot cover `amount + fee` |
+| `currency-mismatch` | 409 | Both accounts and the amount must share a currency |
+| `account-not-active` | 409 | Frozen or closed account |
+| `same-account` | 400 | Source and destination are the same wallet |
+| `invalid-amount` | 400 | Zero or negative amount |
+| `idempotency-key-required` | 400 | Missing `Idempotency-Key` on a transfer |
+| `idempotency-key-reuse` | 409 | Same key, different request |
+| `concurrent-update` | 409 | The row changed under the request; retry with the same key |
+| `invalid-sandbox-secret` | 401 | Missing or wrong `X-Sandbox-Secret` |
+| `unbalanced-entry` | 409 | The posting was refused because its sides did not match |
+| `service-unavailable` | 503 | A system account is missing |
+| `internal` | 500 | Unexpected; quote the `traceId` |
+
+A request for someone else's wallet answers `404`, not `403`: a 403 would confirm that the id
+exists, which is an enumeration oracle.
+
+## 8. Rules a client can rely on
+
+1. A `201` on a transfer means money moved. A `200` with `replayed: true` means it had already
+   moved, and nothing changed.
+2. Amounts are integers in minor units; never parse them into a float.
+3. `balanceAfterMinor` on a statement line is the balance immediately after that line, so a
+   statement can be verified without replaying the whole history.
+4. The sum of all balances in the system is zero. If it is not, `admin/ledger/integrity` says which
+   account drifted.

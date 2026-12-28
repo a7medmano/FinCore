@@ -88,6 +88,13 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
+// Someone who lands on the bare host - from the README, the portfolio, or a link pasted into a
+// chat - should see what this is and where the reference lives, not a 404 with an empty body.
+// The page is a static file in wwwroot, and it is served before the rate limiter on purpose: a
+// page hit is not API traffic, and a few visitors arriving together should not get a 429.
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
 app.UseCors(CorsPolicies.Spa);
 app.UseRateLimiter();
 app.UseAuthentication();

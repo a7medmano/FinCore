@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FinCore — double-entry ledger API</title>
+<meta name="description" content="FinCore is a .NET 10 financial API: every movement is a double-entry posting, every balance is protected by a database lock, and a retried transfer cannot charge twice.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M10 23V9h11M10 16h8' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: dark light;
+    --bg: #0a1013;
+    --glow: rgba(45, 212, 191, .12);
+    --panel: #10191e;
+    --line: #1e2c33;
+    --text: #e9eff2;
+    --muted: #8fa3ac;
+    --accent: #2dd4bf;
+    --accent-ink: #04211d;
+    --shadow: 0 24px 60px rgba(0, 0, 0, .45);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f2f6f7;
+      --glow: rgba(15, 118, 110, .10);
+      --panel: #ffffff;
+      --line: #dbe5e9;
+      --text: #0e1a1f;
+      --muted: #5c6d76;
+      --accent: #0f766e;
+      --accent-ink: #ffffff;
+      --shadow: 0 20px 50px rgba(15, 45, 50, .10);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    display: grid;
+    place-items: center;
+    padding: 32px 20px;
+    background:
+      radial-gradient(60% 50% at 50% 0%, var(--glow), transparent 70%),
+      var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  main {
+    width: 100%;
+    max-width: 620px;
+    padding: 40px 36px 32px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .mark {
+    display: grid;
+    place-items: center;
+    width: 38px; height: 38px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: .02em;
+  }
+  h1 { margin: 0; font-size: 26px; letter-spacing: -.02em; }
+  .tagline { margin: 20px 0 0; font-size: 19px; font-weight: 600; letter-spacing: -.01em; }
+  .lede { margin: 10px 0 0; color: var(--muted); font-size: 15px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 28px 0 0; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 11px 18px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 600;
+    transition: border-color .15s ease, transform .15s ease;
+  }
+  .btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .links { display: flex; flex-wrap: wrap; gap: 18px; margin: 22px 0 0; font-size: 13.5px; }
+  .links a { color: var(--muted); text-decoration: none; border-bottom: 1px solid transparent; }
+  .links a:hover { color: var(--accent); border-bottom-color: var(--accent); }
+  footer {
+    margin: 30px 0 0;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12.5px;
+    display: grid;
+    gap: 4px;
+  }
+  footer .stack { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  @media (max-width: 520px) {
+    main { padding: 30px 22px 26px; }
+    h1 { font-size: 23px; }
+    .tagline { font-size: 17px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">
+    <span class="mark" aria-hidden="true">FC</span>
+    <h1>FinCore</h1>
+  </div>
+
+  <p class="tagline">A financial API where the money is the point.</p>
+  <p class="lede">
+    Every movement is a double-entry posting, every balance is protected by a database
+    lock, and a retried request cannot charge twice. This host serves the API. The
+    interface is the reference below.
+  </p>
+
+  <div class="actions">
+    <a class="btn primary" href="/scalar/v1">Open the API reference <span aria-hidden="true">→</span></a>
+    <a class="btn" href="https://github.com/a7medmano/FinCore">Source on GitHub</a>
+  </div>
+
+  <nav class="links" aria-label="More">
+    <a href="/openapi/v1.json">OpenAPI document</a>
+    <a href="/health/ready">Health</a>
+  </nav>
+
+  <footer>
+    <span class="stack">.NET 10 · ASP.NET Core Minimal APIs · EF Core 10 · PostgreSQL</span>
+    <span>Public demo: seeded data, reset without notice.</span>
+  </footer>
+</main>
+</body>
+</html>

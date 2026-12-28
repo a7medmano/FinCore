@@ -144,7 +144,7 @@ public sealed class DatabaseSeeder(
             return existing;
         }
 
-        var account = Account.Open(user.Id, $"ACC-{currency}-{Guid.CreateVersion7().ToString("N")[..6].ToUpperInvariant()}", currency);
+        var account = Account.Open(user.Id, $"ACC-{currency}-{Guid.CreateVersion7().ToString("N")[^6..].ToUpperInvariant()}", currency);
         dbContext.Accounts.Add(account);
         await dbContext.SaveChangesAsync(cancellationToken);
         return account;

@@ -37,10 +37,12 @@ public sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
             .HasForeignKey(account => account.UserId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        // A balance below zero is not a state this system has. Refusing it in the database too
-        // means a bug in the service layer cannot quietly mint money.
+        // A customer balance below zero is not a state this system has. Refusing it in the
+        // database too means a bug in the service layer cannot quietly mint money. System
+        // accounts are exempt: the settlement account carries the negative of everything the
+        // customers hold, which is what keeps the sum of all balances at zero.
         builder.ToTable(table => table.HasCheckConstraint(
-            "ck_accounts_balance_non_negative", "\"BalanceMinor\" >= 0"));
+            "ck_accounts_balance_non_negative", "\"IsSystem\" OR \"BalanceMinor\" >= 0"));
     }
 }
 

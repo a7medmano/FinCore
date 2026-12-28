@@ -9,7 +9,7 @@ namespace FinCore.Tests;
 /// in-memory provider anywhere in this project on purpose: the thing under test is the ledger's
 /// behaviour under real transactions, and an in-memory provider cannot show that.
 /// </summary>
-public sealed class ApiFactory(string connectionString) : WebApplicationFactory<Program>
+public sealed class ApiFactory(string connectionString, long transferFeeMinor = 250) : WebApplicationFactory<Program>
 {
     public const string SandboxSecret = "test-sandbox-secret";
 
@@ -27,8 +27,8 @@ public sealed class ApiFactory(string connectionString) : WebApplicationFactory<
                 ["Jwt:SigningKey"] = "test-signing-key-that-is-definitely-long-enough-0123456789",
                 ["Jwt:AccessTokenMinutes"] = "15",
                 ["Sandbox:Secret"] = SandboxSecret,
-                ["Ledger:TransferFeeMinor"] = "250",
-                ["Seed:Enabled"] = "false",
+                ["Ledger:TransferFeeMinor"] = transferFeeMinor.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["Seed:Enabled"] = "true",
                 ["RateLimit:AuthPermitPerMinute"] = "1000",
                 ["RateLimit:WritePermitPerMinute"] = "10000",
                 ["RateLimit:ReadPermitPerMinute"] = "10000",

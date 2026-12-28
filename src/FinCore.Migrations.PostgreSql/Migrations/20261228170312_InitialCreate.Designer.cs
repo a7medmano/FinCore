@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace FinCore.Migrations.PostgreSql.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261228162936_InitialCreate")]
+    [Migration("20261228170312_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -80,7 +80,7 @@ namespace FinCore.Migrations.PostgreSql.Migrations
 
                     b.ToTable("Accounts", null, t =>
                         {
-                            t.HasCheckConstraint("ck_accounts_balance_non_negative", "\"BalanceMinor\" >= 0");
+                            t.HasCheckConstraint("ck_accounts_balance_non_negative", "\"IsSystem\" OR \"BalanceMinor\" >= 0");
                         });
                 });
 

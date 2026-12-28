@@ -66,7 +66,7 @@ namespace FinCore.Migrations.PostgreSql.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_Accounts", x => x.Id);
-                    table.CheckConstraint("ck_accounts_balance_non_negative", "\"BalanceMinor\" >= 0");
+                    table.CheckConstraint("ck_accounts_balance_non_negative", "\"IsSystem\" OR \"BalanceMinor\" >= 0");
                     table.ForeignKey(
                         name: "FK_Accounts_Users_UserId",
                         column: x => x.UserId,

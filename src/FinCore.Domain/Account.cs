@@ -73,7 +73,10 @@ public sealed class Account : AuditableEntity
         RequirePositive(amountMinor);
         RequireActive();
 
-        if (BalanceMinor < amountMinor)
+        // A system account is the mirror of the outside world: the settlement account goes
+        // negative by exactly the money the customers hold, which is why the sum of every balance
+        // in the system is zero. A customer account is never allowed below zero.
+        if (!IsSystem && BalanceMinor < amountMinor)
         {
             throw new InsufficientFundsException(Id, BalanceMinor, amountMinor);
         }

@@ -22,6 +22,23 @@ public sealed class AccountTests
     }
 
     [Fact]
+    public void A_system_account_may_go_negative_because_it_is_the_outside_world()
+    {
+        var settlement = Account.OpenSystem("SYS-SETTLEMENT-EGP", "EGP");
+
+        Assert.Equal(-1_000, settlement.Debit(1_000));
+    }
+
+    [Fact]
+    public void A_customer_account_may_not_go_negative_even_by_one_unit()
+    {
+        var account = Account.Open(Owner, "ACC-EGP-1", "EGP");
+        account.Credit(100);
+
+        Assert.Throws<InsufficientFundsException>(() => account.Debit(101));
+    }
+
+    [Fact]
     public void A_system_account_has_no_owner()
     {
         var account = Account.OpenSystem("SYS-SETTLEMENT-EGP", "EGP");

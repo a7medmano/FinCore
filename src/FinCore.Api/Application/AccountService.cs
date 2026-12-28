@@ -9,7 +9,7 @@ namespace FinCore.Api.Application;
 public sealed record StatementPage(Account Account, IReadOnlyList<StatementLineResponse> Items, Guid? NextCursor);
 
 /// <summary>Wallets and their statements. No money moves here: that is <see cref="LedgerService"/>.</summary>
-public sealed class AccountService(AppDbContext dbContext)
+public sealed class AccountService(AppDbContext dbContext, ILogger<AccountService> logger)
 {
     public const int MaxStatementPageSize = 100;
 
@@ -39,7 +39,7 @@ public sealed class AccountService(AppDbContext dbContext)
             return (existing, null);
         }
 
-        var account = Account.Open(userId, $"ACC-{normalised}-{Guid.CreateVersion7().ToString("N")[..6].ToUpperInvariant()}", normalised);
+        var account = Account.Open(userId, $"ACC-{normalised}-{Guid.CreateVersion7().ToString("N")[^6..].ToUpperInvariant()}", normalised);
         dbContext.Accounts.Add(account);
 
         try
@@ -47,8 +47,12 @@ public sealed class AccountService(AppDbContext dbContext)
             await dbContext.SaveChangesAsync(cancellationToken);
             return (account, null);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException exception)
         {
+            // Two opens can pass the read together; the unique index picks one. The loser answers
+            // with the winner's wallet - unless the failure was something else, which is logged
+            // rather than hidden behind a 409.
+            logger.LogError(exception, "Opening a {Currency} wallet failed for user {UserId}.", normalised, userId);
             dbContext.ChangeTracker.Clear();
             var winner = await FindWalletAsync(userId, normalised, cancellationToken);
             return winner is not null ? (winner, null) : (null, ProblemCodes.ConcurrentUpdate);
@@ -90,7 +94,8 @@ public sealed class AccountService(AppDbContext dbContext)
             from line in dbContext.LedgerLines.AsNoTracking()
             join entry in dbContext.JournalEntries.AsNoTracking() on line.JournalEntryId equals entry.Id
             where line.AccountId == accountId
-            select new StatementRow(
+            select new
+            {
                 line.Id,
                 entry.Reference,
                 entry.Kind,
@@ -98,11 +103,12 @@ public sealed class AccountService(AppDbContext dbContext)
                 line.AmountMinor,
                 line.BalanceAfterMinor,
                 entry.Description,
-                line.CreatedAt);
+                line.CreatedAt,
+            };
 
         if (before is not null)
         {
-            query = query.Where(row => row.Id.CompareTo(before.Value) < 0);
+            query = query.Where(row => row.Id < before.Value);
         }
 
         var rows = await query
@@ -145,14 +151,4 @@ public sealed class AccountService(AppDbContext dbContext)
         dbContext.Accounts.SingleOrDefaultAsync(
             account => account.UserId == userId && account.Currency == currency && account.Status != AccountStatus.Closed,
             cancellationToken);
-
-    private sealed record StatementRow(
-        Guid Id,
-        string Reference,
-        JournalKind Kind,
-        EntryDirection Direction,
-        long AmountMinor,
-        long BalanceAfterMinor,
-        string? Description,
-        DateTimeOffset CreatedAt);
 }

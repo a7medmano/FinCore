@@ -5,9 +5,15 @@ balance is protected by a database lock, and a retried request cannot charge twi
 
 .NET 10 · ASP.NET Core Minimal APIs · EF Core 10 · PostgreSQL · xUnit · Docker
 
-> **Status:** in progress. The domain, the schema, the API and the unit tests are in place
-> (46 tests green). Integration tests against a real PostgreSQL and the live deployment land
-> next; `docs/read-first.md` tracks exactly what is done and what is not.
+**Live:** <http://fincore.tryasp.net> · API reference at <http://fincore.tryasp.net/scalar/v1> ·
+OpenAPI document at <http://fincore.tryasp.net/openapi/v1.json> · health at
+<http://fincore.tryasp.net/health/ready>
+
+> **Status:** the API is deployed and connected to a real PostgreSQL. 46 unit tests and 24
+> integration tests pass against a real database. The live ledger integrity endpoint reports
+> `isConsistent: true` over every account and every posting. HTTPS is pending a certificate from
+> the host (ticket R10B-S67Y-F06T); until it lands the site answers on http only.
+> `docs/read-first.md` tracks what is done and what is not.
 
 ---
 
@@ -95,6 +101,17 @@ export Jwt__SigningKey="$(openssl rand -base64 48)"
 export Sandbox__Secret="local-dev-secret"
 dotnet run --project src/FinCore.Api
 ```
+
+## What has been proven, and where
+
+| Claim | Evidence |
+| --- | --- |
+| The API runs on real infrastructure | `GET http://fincore.tryasp.net/health/ready` → `{"status":"Healthy","checks":[{"name":"database","status":"Healthy"}]}` |
+| A transfer moves money, charges a fee and posts one balanced entry | `POST /api/v1/transfers` → `201`, `feeMinor: 250`, sender `2,375,000 → 2,364,750`, receiver `0 → 10,000` |
+| A retry cannot charge twice | the same `Idempotency-Key` replayed → `200` with `replayed: true`, balances unchanged |
+| The ledger adds up on the live database | `GET /api/v1/admin/ledger/integrity` → `{"isConsistent":true,"accountsChecked":7,"journalEntriesChecked":4,"sumOfAllBalancesMinor":0,"driftedAccounts":[],"unbalancedEntries":[]}` |
+| 30 concurrent transfers cannot overspend a wallet | integration test: 10 accepted, 20 refused, sender 0, receiver 1,000 |
+| 30 concurrent deposits lose nothing | integration test: final balance exactly 3,000 |
 
 ## Tests
 

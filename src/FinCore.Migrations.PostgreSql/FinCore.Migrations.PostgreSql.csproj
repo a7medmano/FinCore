@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Migrations live in their own assembly so the schema history is a reviewable artifact and
+       `dotnet ef` never has to touch the API project. -->
+  <PropertyGroup>
+    <RootNamespace>FinCore.Migrations.PostgreSql</RootNamespace>
+    <AssemblyName>FinCore.Migrations.PostgreSql</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FinCore.Infrastructure\FinCore.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

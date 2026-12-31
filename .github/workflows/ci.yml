@@ -1,8 +1,7 @@
 # FinCore - continuous integration.
 #
-# NOTE: GitHub Actions minutes on this account are exhausted until 2027-01-01, so this workflow
-# is committed but has not run yet. The first run is triggered by hand on that date
-# (workflow_dispatch); the run id goes in docs/read-first.md when it is green.
+# Runs on every push and pull request to main. The repository is public, so Actions minutes are
+# not billed for it: the workflow runs on each push, green or red.
 name: ci
 
 on:
@@ -89,6 +88,11 @@ jobs:
 
       - name: Install dotnet-ef
         run: dotnet tool install --global dotnet-ef --version 11.0.1
+
+      # `dotnet ef` reads project metadata through the build, so the assets files have to
+      # exist before it runs. Without this the job dies on NETSDK1004, not on a real drift.
+      - name: Restore
+        run: dotnet restore FinCore.sln
 
       - name: No pending model changes
         env:

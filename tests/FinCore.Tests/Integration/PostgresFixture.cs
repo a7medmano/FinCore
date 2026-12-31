@@ -38,7 +38,7 @@ public sealed class PostgresFixture : IAsyncLifetime
             Pooling = false,
         };
 
-        var databaseName = "fincore_test_" + Guid.NewGuid().ToString("N")[..12];
+        string databaseName = "fincore_test_" + Guid.NewGuid().ToString("N")[..12];
 
         await using (var connection = new NpgsqlConnection(builder.ConnectionString))
         {

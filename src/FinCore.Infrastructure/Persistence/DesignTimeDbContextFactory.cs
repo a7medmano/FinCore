@@ -16,7 +16,7 @@ public sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<App
 {
     public AppDbContext CreateDbContext(string[] args)
     {
-        var connectionString = ReadArgument(args, "--connection")
+        string connectionString = ReadArgument(args, "--connection")
             ?? Environment.GetEnvironmentVariable("CONNECTIONSTRINGS__DEFAULT")
             ?? "Host=localhost;Port=5432;Database=fincore_design;Username=postgres;Password=postgres";
 
@@ -30,7 +30,7 @@ public sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<App
 
     private static string? ReadArgument(string[] args, string name)
     {
-        for (var index = 0; index < args.Length - 1; index++)
+        for (int index = 0; index < args.Length - 1; index++)
         {
             if (string.Equals(args[index], name, StringComparison.OrdinalIgnoreCase))
             {

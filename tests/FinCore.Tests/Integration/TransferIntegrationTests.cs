@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using FinCore.Api.Contracts;
 using Xunit;
 
@@ -27,7 +26,7 @@ public sealed class TransferIntegrationTests(ApiHost host) : IClassFixture<ApiHo
         Skip.IfNot(host.Postgres.IsAvailable, "TEST_DATABASE_CONNECTION is not set");
 
         var (sender, senderWallet, receiver, receiverWallet) = await PairAsync();
-        var key = Guid.NewGuid().ToString("N");
+        string key = Guid.NewGuid().ToString("N");
 
         var response = await host.TransferRawAsync(sender, senderWallet.Id, receiverWallet.Id, 10_000, "EGP", key);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
@@ -66,7 +65,7 @@ public sealed class TransferIntegrationTests(ApiHost host) : IClassFixture<ApiHo
         Skip.IfNot(host.Postgres.IsAvailable, "TEST_DATABASE_CONNECTION is not set");
 
         var (sender, senderWallet, _, receiverWallet) = await PairAsync();
-        var key = Guid.NewGuid().ToString("N");
+        string key = Guid.NewGuid().ToString("N");
 
         var first = await host.TransferRawAsync(sender, senderWallet.Id, receiverWallet.Id, 7_000, "EGP", key);
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
@@ -85,7 +84,7 @@ public sealed class TransferIntegrationTests(ApiHost host) : IClassFixture<ApiHo
         Skip.IfNot(host.Postgres.IsAvailable, "TEST_DATABASE_CONNECTION is not set");
 
         var (sender, senderWallet, _, receiverWallet) = await PairAsync();
-        var key = Guid.NewGuid().ToString("N");
+        string key = Guid.NewGuid().ToString("N");
 
         await host.TransferRawAsync(sender, senderWallet.Id, receiverWallet.Id, 1_000, "EGP", key);
         var reuse = await host.TransferRawAsync(sender, senderWallet.Id, receiverWallet.Id, 2_000, "EGP", key);

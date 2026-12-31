@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using FinCore.Api.Contracts;
 using Xunit;
 
@@ -59,8 +58,8 @@ public sealed class ConcurrencyIntegrationTests : IAsyncLifetime
         var responses = await Task.WhenAll(Enumerable.Range(0, Attempts).Select(_ =>
             host.TransferRawAsync(sender, senderWallet.Id, receiverWallet.Id, TransferMinor, "EGP", Guid.NewGuid().ToString("N"))));
 
-        var accepted = responses.Count(response => response.StatusCode == HttpStatusCode.Created);
-        var refused = responses.Count(response => response.StatusCode == HttpStatusCode.Conflict);
+        int accepted = responses.Count(response => response.StatusCode == HttpStatusCode.Created);
+        int refused = responses.Count(response => response.StatusCode == HttpStatusCode.Conflict);
 
         Assert.Equal(OpeningMinor / TransferMinor, accepted);
         Assert.Equal(Attempts - accepted, refused);

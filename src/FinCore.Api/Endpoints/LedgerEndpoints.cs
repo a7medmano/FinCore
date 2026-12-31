@@ -3,7 +3,6 @@ using System.Text;
 using FinCore.Api.Application;
 using FinCore.Api.Common;
 using FinCore.Api.Contracts;
-using FinCore.Domain;
 
 namespace FinCore.Api.Endpoints;
 
@@ -162,7 +161,7 @@ public static class LedgerEndpoints
                 return unauthorized;
             }
 
-            var idempotencyKey = http.Request.Headers[IdempotencyHeader].ToString();
+            string idempotencyKey = http.Request.Headers[IdempotencyHeader].ToString();
             if (string.IsNullOrWhiteSpace(idempotencyKey))
             {
                 return ProblemMapping.ToResult(http, ProblemCodes.IdempotencyKeyRequired);
@@ -358,13 +357,13 @@ public static class LedgerEndpoints
     /// </summary>
     private static bool SandboxSecretMatches(HttpContext http, IConfiguration configuration)
     {
-        var expected = configuration["Sandbox:Secret"];
+        string? expected = configuration["Sandbox:Secret"];
         if (string.IsNullOrWhiteSpace(expected))
         {
             return false;
         }
 
-        var provided = http.Request.Headers[SandboxHeader].ToString();
+        string provided = http.Request.Headers[SandboxHeader].ToString();
         if (provided.Length == 0)
         {
             return false;

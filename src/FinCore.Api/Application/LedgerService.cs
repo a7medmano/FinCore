@@ -71,7 +71,7 @@ public sealed class LedgerService(
         // The wallet decides the currency; the settlement account for that currency is the
         // counterparty. Reading it first is what stops a USD deposit being posted against the
         // EGP settlement account.
-        var currency = await CurrencyOfAsync(accountId, cancellationToken);
+        string? currency = await CurrencyOfAsync(accountId, cancellationToken);
         if (currency is null)
         {
             return (null, ProblemCodes.NotFound);
@@ -108,7 +108,7 @@ public sealed class LedgerService(
         string? correlationId,
         CancellationToken cancellationToken)
     {
-        var currency = await CurrencyOfAsync(accountId, cancellationToken);
+        string? currency = await CurrencyOfAsync(accountId, cancellationToken);
         if (currency is null)
         {
             return (null, ProblemCodes.NotFound);
@@ -200,7 +200,7 @@ public sealed class LedgerService(
             return (null, ProblemCodes.ValidationFailed);
         }
 
-        var payloadHash = Hash(kind, debitAccountId, creditAccountId, amountMinor, normalisedCurrency, description);
+        string payloadHash = Hash(kind, debitAccountId, creditAccountId, amountMinor, normalisedCurrency, description);
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
@@ -218,7 +218,7 @@ public sealed class LedgerService(
             }
         }
 
-        var feeMinor = chargeFee ? _options.TransferFeeMinor : 0;
+        long feeMinor = chargeFee ? _options.TransferFeeMinor : 0;
         Guid? feeAccountId = null;
         if (feeMinor > 0)
         {
@@ -382,8 +382,8 @@ public sealed class LedgerService(
     /// <summary>The fee an existing entry charged: everything debited minus what reached the destination.</summary>
     private static long FeeOf(JournalEntry entry, Guid creditAccountId)
     {
-        var debits = entry.Lines.Where(line => line.Direction == EntryDirection.Debit).Sum(line => line.AmountMinor);
-        var credited = entry.Lines
+        long debits = entry.Lines.Where(line => line.Direction == EntryDirection.Debit).Sum(line => line.AmountMinor);
+        long credited = entry.Lines
             .Where(line => line.Direction == EntryDirection.Credit && line.AccountId == creditAccountId)
             .Sum(line => line.AmountMinor);
 
@@ -399,7 +399,7 @@ public sealed class LedgerService(
         string currency,
         string? description)
     {
-        var canonical = string.Join(
+        string canonical = string.Join(
             '|',
             kind,
             debitAccountId.ToString("N"),

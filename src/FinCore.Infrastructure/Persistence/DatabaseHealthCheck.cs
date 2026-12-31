@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace FinCore.Infrastructure.Persistence;
@@ -15,12 +14,12 @@ public sealed class DatabaseHealthCheck(AppDbContext dbContext) : IHealthCheck
         HealthCheckContext context,
         CancellationToken cancellationToken = default)
     {
-        var started = Stopwatch.GetTimestamp();
+        long started = Stopwatch.GetTimestamp();
 
         try
         {
-            var reachable = await dbContext.Database.CanConnectAsync(cancellationToken);
-            var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            bool reachable = await dbContext.Database.CanConnectAsync(cancellationToken);
+            double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 
             return reachable
                 ? HealthCheckResult.Healthy("Database reachable.", new Dictionary<string, object>

@@ -27,7 +27,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddDbContext<AppDbContext>((serviceProvider, options) =>
         {
             var configuration = serviceProvider.GetRequiredService<IConfiguration>();
-            var connectionString = configuration.GetConnectionString("Default") ?? string.Empty;
+            string connectionString = configuration.GetConnectionString("Default") ?? string.Empty;
 
             options.UseNpgsql(connectionString, npgsql => npgsql
                 .MigrationsAssembly(MigrationsAssembly)

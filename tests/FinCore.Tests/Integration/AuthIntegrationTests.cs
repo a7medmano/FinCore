@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Json;
 using FinCore.Api.Contracts;
 using Xunit;
 
@@ -74,7 +73,7 @@ public sealed class AuthIntegrationTests(ApiHost host) : IClassFixture<ApiHost>
         Skip.IfNot(host.Postgres.IsAvailable, "TEST_DATABASE_CONNECTION is not set");
 
         var session = await host.RegisterAsync();
-        var first = session.Auth.RefreshToken;
+        string first = session.Auth.RefreshToken;
 
         var rotated = await host.Client.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = first });
         rotated.EnsureSuccessStatusCode();

@@ -1,4 +1,3 @@
-using System.Data.Common;
 using FinCore.Api.Common;
 using FinCore.Api.Contracts;
 using FinCore.Domain;
@@ -30,17 +29,17 @@ public sealed class AdminService(AppDbContext dbContext, TimeProvider timeProvid
 
         if (!string.IsNullOrWhiteSpace(email))
         {
-            var needle = email.Trim().ToLowerInvariant();
+            string needle = email.Trim().ToLowerInvariant();
             query = query.Where(row => row.OwnerEmail != null && row.OwnerEmail.Contains(needle));
         }
 
         if (!string.IsNullOrWhiteSpace(currency))
         {
-            var code = currency.Trim().ToUpperInvariant();
+            string code = currency.Trim().ToUpperInvariant();
             query = query.Where(row => row.account.Currency == code);
         }
 
-        var total = await query.CountAsync(cancellationToken);
+        int total = await query.CountAsync(cancellationToken);
         var rows = await query
             .OrderBy(row => row.account.Code)
             .Skip((normalisedPage - 1) * normalisedSize)
@@ -102,7 +101,7 @@ public sealed class AdminService(AppDbContext dbContext, TimeProvider timeProvid
             return (null, exception is AccountNotActiveException ? ProblemCodes.AccountNotActive : ProblemCodes.ValidationFailed);
         }
 
-        var ownerEmail = account.UserId is null
+        string? ownerEmail = account.UserId is null
             ? null
             : await dbContext.Users.AsNoTracking()
                 .Where(user => user.Id == account.UserId)
@@ -131,8 +130,8 @@ public sealed class AdminService(AppDbContext dbContext, TimeProvider timeProvid
     {
         var drifted = new List<IntegrityAccountRow>();
         var unbalanced = new List<string>();
-        var accountsChecked = 0;
-        var entriesChecked = 0;
+        int accountsChecked = 0;
+        int entriesChecked = 0;
         long sumOfBalances = 0;
 
         await dbContext.Database.OpenConnectionAsync(cancellationToken);
@@ -163,11 +162,11 @@ public sealed class AdminService(AppDbContext dbContext, TimeProvider timeProvid
                 {
                     accountsChecked++;
                     var accountId = reader.GetGuid(0);
-                    var code = reader.GetString(1);
-                    var currency = reader.GetString(2);
-                    var stored = reader.GetInt64(3);
-                    var ledger = reader.GetInt64(4);
-                    var lineCount = reader.GetInt32(5);
+                    string code = reader.GetString(1);
+                    string currency = reader.GetString(2);
+                    long stored = reader.GetInt64(3);
+                    long ledger = reader.GetInt64(4);
+                    int lineCount = reader.GetInt32(5);
 
                     sumOfBalances += stored;
 
@@ -197,10 +196,10 @@ public sealed class AdminService(AppDbContext dbContext, TimeProvider timeProvid
                 while (await reader.ReadAsync(cancellationToken))
                 {
                     entriesChecked++;
-                    var reference = reader.GetString(0);
-                    var debits = reader.GetInt64(1);
-                    var credits = reader.GetInt64(2);
-                    var lineCount = reader.GetInt32(3);
+                    string reference = reader.GetString(0);
+                    long debits = reader.GetInt64(1);
+                    long credits = reader.GetInt64(2);
+                    int lineCount = reader.GetInt32(3);
 
                     if (debits != credits || lineCount < 2)
                     {

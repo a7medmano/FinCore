@@ -1,11 +1,11 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using System.Text;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Http;
 using Microsoft.IdentityModel.Tokens;
 
 namespace FinCore.Infrastructure.Security;
@@ -23,7 +23,7 @@ public static class JwtAuthenticationExtensions
         var section = configuration.GetSection(JwtOptions.SectionName);
         var options = section.Get<JwtOptions>() ?? new JwtOptions();
 
-        var signingKey = options.SigningKey;
+        string signingKey = options.SigningKey;
         if (string.IsNullOrWhiteSpace(signingKey) || signingKey.Length < JwtOptions.MinimumSigningKeyLength)
         {
             if (environment.IsProduction())
@@ -81,7 +81,7 @@ public static class JwtAuthenticationExtensions
                     OnChallenge = async context =>
                     {
                         context.HandleResponse();
-                        var expired = context.AuthenticateFailure is SecurityTokenExpiredException;
+                        bool expired = context.AuthenticateFailure is SecurityTokenExpiredException;
 
                         await WriteProblemAsync(
                             context.HttpContext,
@@ -117,7 +117,7 @@ public static class JwtAuthenticationExtensions
         context.Response.StatusCode = status;
         context.Response.ContentType = "application/problem+json";
 
-        var body = JsonSerializer.Serialize(new Dictionary<string, object?>
+        string body = JsonSerializer.Serialize(new Dictionary<string, object?>
         {
             ["type"] = $"urn:fincore:error:{code}",
             ["title"] = title,

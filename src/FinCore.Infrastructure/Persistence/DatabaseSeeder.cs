@@ -53,7 +53,7 @@ public sealed class DatabaseSeeder(
 
     public async Task SeedAsync(CancellationToken cancellationToken = default)
     {
-        foreach (var currency in Currencies)
+        foreach (string currency in Currencies)
         {
             await EnsureSystemAccountAsync(SettlementCode, currency, cancellationToken);
             await EnsureSystemAccountAsync(FeeCode, currency, cancellationToken);
@@ -61,14 +61,14 @@ public sealed class DatabaseSeeder(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        var adminEmail = configuration["Seed:AdminEmail"];
-        var adminPassword = configuration["Seed:AdminPassword"];
+        string? adminEmail = configuration["Seed:AdminEmail"];
+        string? adminPassword = configuration["Seed:AdminPassword"];
         if (!string.IsNullOrWhiteSpace(adminEmail) && !string.IsNullOrWhiteSpace(adminPassword))
         {
             await EnsureUserAsync(adminEmail, adminPassword, "FinCore Admin", UserRole.Admin, cancellationToken);
         }
 
-        var demoPassword = configuration["Seed:DemoPassword"];
+        string? demoPassword = configuration["Seed:DemoPassword"];
         if (!string.IsNullOrWhiteSpace(demoPassword))
         {
             await SeedDemoAsync(demoPassword, cancellationToken);
@@ -95,7 +95,7 @@ public sealed class DatabaseSeeder(
         UserRole role,
         CancellationToken cancellationToken)
     {
-        var normalised = email.Trim().ToLowerInvariant();
+        string normalised = email.Trim().ToLowerInvariant();
         var existing = await dbContext.Users.SingleOrDefaultAsync(user => user.Email == normalised, cancellationToken);
         if (existing is not null)
         {

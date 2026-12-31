@@ -54,7 +54,7 @@ public readonly record struct Money : IComparable<Money>
             throw new DomainValidationException("A currency code is required.");
         }
 
-        var normalised = currency.Trim().ToUpperInvariant();
+        string normalised = currency.Trim().ToUpperInvariant();
         if (normalised.Length != 3 || !normalised.All(char.IsAsciiLetterUpper))
         {
             throw new DomainValidationException($"'{currency}' is not a three-letter ISO-4217 currency code.");

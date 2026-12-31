@@ -66,7 +66,7 @@ public sealed class JournalEntry : AuditableEntity
     /// </summary>
     public LedgerLine Post(Account account, EntryDirection direction, long amountMinor)
     {
-        var balanceAfter = direction == EntryDirection.Credit
+        long balanceAfter = direction == EntryDirection.Credit
             ? account.Credit(amountMinor)
             : account.Debit(amountMinor);
 
@@ -83,8 +83,8 @@ public sealed class JournalEntry : AuditableEntity
             throw new UnbalancedJournalEntryException(Reference, 0, 0);
         }
 
-        var debits = _lines.Where(line => line.Direction == EntryDirection.Debit).Sum(line => line.AmountMinor);
-        var credits = _lines.Where(line => line.Direction == EntryDirection.Credit).Sum(line => line.AmountMinor);
+        long debits = _lines.Where(line => line.Direction == EntryDirection.Debit).Sum(line => line.AmountMinor);
+        long credits = _lines.Where(line => line.Direction == EntryDirection.Credit).Sum(line => line.AmountMinor);
 
         if (debits != credits)
         {
@@ -97,7 +97,7 @@ public sealed class JournalEntry : AuditableEntity
 
     private static string NewReference(JournalKind kind, DateTimeOffset now)
     {
-        var prefix = kind switch
+        string prefix = kind switch
         {
             JournalKind.Transfer => "TRF",
             JournalKind.Deposit => "DEP",
@@ -108,7 +108,7 @@ public sealed class JournalEntry : AuditableEntity
         // Eight hex characters from the random tail of a UUID v7. The *first* bytes of a v7 id
         // are its timestamp, so two entries posted in the same second would share them - the
         // random tail is what makes the reference unique rather than merely date-shaped.
-        var suffix = Convert.ToHexString(Guid.CreateVersion7().ToByteArray()[^4..]);
+        string suffix = Convert.ToHexString(Guid.CreateVersion7().ToByteArray()[^4..]);
         return $"{prefix}-{now:yyyyMMdd}-{suffix}";
     }
 

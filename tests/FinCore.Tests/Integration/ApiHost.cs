@@ -1,5 +1,4 @@
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json;
 using FinCore.Api.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -76,7 +75,7 @@ public sealed class ApiHost : IAsyncLifetime
 
     public async Task<Session> RegisterAsync(string? email = null, string password = "Str0ng-Passw0rd!")
     {
-        var address = email ?? $"user-{Guid.NewGuid():N}@fincore.test";
+        string address = email ?? $"user-{Guid.NewGuid():N}@fincore.test";
         var response = await Client.PostAsJsonAsync("/api/v1/auth/register", new
         {
             email = address,

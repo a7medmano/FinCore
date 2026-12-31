@@ -88,7 +88,7 @@ public sealed class AccountService(AppDbContext dbContext, ILogger<AccountServic
             return null;
         }
 
-        var size = Math.Clamp(limit, 1, MaxStatementPageSize);
+        int size = Math.Clamp(limit, 1, MaxStatementPageSize);
 
         var query =
             from line in dbContext.LedgerLines.AsNoTracking()
@@ -116,7 +116,7 @@ public sealed class AccountService(AppDbContext dbContext, ILogger<AccountServic
             .Take(size + 1)
             .ToListAsync(cancellationToken);
 
-        var hasMore = rows.Count > size;
+        bool hasMore = rows.Count > size;
         var page = hasMore ? rows.Take(size).ToList() : rows;
 
         var items = page

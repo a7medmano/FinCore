@@ -3,15 +3,40 @@
 A financial API where the money is the point: every movement is a double-entry posting, every
 balance is protected by a database lock, and a retried request cannot charge twice.
 
-.NET 10 · ASP.NET Core Minimal APIs · EF Core 10 · PostgreSQL · xUnit · Docker
+.NET 11 · ASP.NET Core Minimal APIs · EF Core 11 · PostgreSQL · xUnit · Docker
 
 **Live:** <https://fincore.tryasp.net> · API reference at <https://fincore.tryasp.net/scalar/v1> ·
 OpenAPI document at <https://fincore.tryasp.net/openapi/v1.json> · health at
 <https://fincore.tryasp.net/health/ready>
 
-> **Status:** deployed over HTTPS and connected to a real PostgreSQL. 46 unit tests and 24
-> integration tests pass against a real database, and the live ledger integrity endpoint reports
-> `isConsistent: true` over every account and every posting.
+> **Status:** deployed over HTTPS and connected to a real PostgreSQL, and the pipeline is green on
+> every push. 48 unit tests and 24 integration tests pass against a real database in CI, and the
+> live ledger integrity endpoint reports `isConsistent: true` over every account and every posting.
+
+---
+
+## What the running service looks like
+
+The live landing page, which is what a visitor gets at the host root:
+
+![The live landing page](docs/screenshots/landing-page.png)
+
+The reference at `/scalar/v1`, generated from the OpenAPI document the API produces:
+
+![The API reference on the live deployment](docs/screenshots/api-reference.png)
+
+## Continuous integration
+
+Every push runs four jobs on GitHub Actions, and all four are green:
+
+| Job | What it proves |
+|-----|----------------|
+| `build + unit + integration` | `dotnet format --verify-no-changes`, a warnings-as-errors build, then the unit suite and the integration suite against a real PostgreSQL service |
+| `the migrations match the model` | the migration set has not drifted from the EF Core model |
+| `the image builds` | the multi-stage Dockerfile builds |
+| `docker compose up on a clean machine` | `.env.example` → `docker compose up` serves an API whose `/health/ready` answers, on a fresh runner |
+
+Latest run: <https://github.com/a7medmano/FinCore/actions/workflows/ci.yml>
 
 ---
 
@@ -111,6 +136,7 @@ dotnet run --project src/FinCore.Api
 | The ledger adds up on the live database | `GET /api/v1/admin/ledger/integrity` → `{"isConsistent":true,"accountsChecked":7,"journalEntriesChecked":4,"sumOfAllBalancesMinor":0,"driftedAccounts":[],"unbalancedEntries":[]}` |
 | 30 concurrent transfers cannot overspend a wallet | integration test: 10 accepted, 20 refused, sender 0, receiver 1,000 |
 | 30 concurrent deposits lose nothing | integration test: final balance exactly 3,000 |
+| The pipeline is green on every push | four CI jobs — format, build, unit + integration, migrations, image, compose — <https://github.com/a7medmano/FinCore/actions/workflows/ci.yml> |
 
 ## Tests
 
@@ -132,8 +158,8 @@ src/FinCore.Infrastructure    EF Core, security, persistence
 src/FinCore.Api               endpoints, contracts, application services
 src/FinCore.Migrations.PostgreSql   the schema history
 tests/FinCore.Tests           unit + integration
-docs/                         architecture, contract, security, read-first
-scripts/                      end-to-end and load checks against a running instance
+docs/                         requirements, architecture, contract, security, read-first
+docs/screenshots/             the live landing page and API reference, as they render
 ```
 
 ## License

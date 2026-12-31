@@ -69,7 +69,7 @@ dotnet run --project src/FinCore.Api
 ## ٧. الاختبارات
 
 ```bash
-dotnet test tests/FinCore.Tests -c Release --filter Category=Unit          # ٤٦
+dotnet test tests/FinCore.Tests -c Release --filter Category=Unit          # ٤٨
 TEST_DATABASE_CONNECTION="Host=…;Database=postgres;Username=…;Password=…" \
   dotnet test tests/FinCore.Tests -c Release --filter Category=Integration  # ٢٤
 ```

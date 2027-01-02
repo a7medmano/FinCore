@@ -89,7 +89,6 @@ secret shown once.
 | **Statements as documents** | CSV/PDF period statements, and a daily reconciliation report against the settlement account. | A renderer and a report job |
 | **Disputes** | Chargebacks with evidence and deadlines. | Needs a provider relationship first |
 | **Metrics and tracing** | Logs only. No Prometheus, no OpenTelemetry. | An exporter and a dashboard |
-| **Admin action audit trail** | Who froze an account, when, and why. | An append-only table written by the same transaction as the action |
 
 ## 3. What changed on `feat/fintech-core`
 
@@ -97,13 +96,19 @@ secret shown once.
 | --- | --- |
 | `Ledger: a posting has a status, and a reversal undoes one` | status + reversal + `GET /api/v1/transactions` |
 | `Webhooks: signed events, an outbox, and a dispatcher that retries` | events, signatures, retries, delivery log, endpoint management |
+| `Accounts: find a wallet by code or email, and preview a transfer's cost` | `GET /api/v1/accounts/lookup`, `POST /api/v1/transfers/preview` |
+| `Admin: an audit trail for the actions that change money and access` | an append-only record of operator actions, `GET /api/v1/admin/audit-log` |
+
+The audit trail closed one of the gaps below: it was the cheapest of them and the one that makes
+every other operator action accountable. The customer/KYC and API-key gaps were left alone on
+purpose - both change the shape of the API, and that is a decision rather than a patch.
 
 Both are additive: no existing endpoint changed shape, no existing test changed meaning. The
 schema moves forward with two migrations, and the status column backfills existing rows as
 `Posted`, which is what an existing entry is.
 
-Test counts on the branch: **92 unit** and **44 integration** (from 48 and 24), all green against a
-real PostgreSQL.
+Test counts on the branch: **97 unit** and **59 integration** (from 48 and 24), all green against a
+real PostgreSQL, and green in CI on every commit.
 
 ## 4. The decision left to Ahmed
 
@@ -116,5 +121,5 @@ adding to it:
 2. **API keys.** A second authentication scheme changes every endpoint's authorisation story. Worth
    doing, but it should be chosen deliberately.
 
-The rest - limits, fee schedules, statements, audit trail, metrics - are additive and can follow
+The rest - limits, fee schedules, statements as documents, metrics - are additive and can follow
 without a decision.

@@ -104,6 +104,7 @@ public sealed class AccountService(AppDbContext dbContext, ILogger<AccountServic
                 line.BalanceAfterMinor,
                 entry.Description,
                 line.CreatedAt,
+                entry.Status,
             };
 
         if (before is not null)
@@ -128,7 +129,8 @@ public sealed class AccountService(AppDbContext dbContext, ILogger<AccountServic
                 row.AmountMinor,
                 row.BalanceAfterMinor,
                 row.Description,
-                row.CreatedAt))
+                row.CreatedAt,
+                row.Status.ToString()))
             .ToList();
 
         return new StatementPage(account, items, hasMore ? page[^1].Id : null);

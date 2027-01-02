@@ -48,3 +48,16 @@ public sealed class UnbalancedJournalEntryException(string reference, long debit
 }
 
 public sealed class DomainValidationException(string message) : DomainException(message);
+
+/// <summary>
+/// A posting that cannot be taken back: it is already reversed, or it is itself a reversal.
+/// Reversing a reversal would be a second movement of the same money rather than an undo, so the
+/// API refuses it and asks for a new transfer instead.
+/// </summary>
+public sealed class EntryNotReversibleException(string reference, string reason)
+    : DomainException($"Journal entry {reference} cannot be reversed: {reason}.")
+{
+    public string Reference { get; } = reference;
+
+    public string Reason { get; } = reason;
+}

@@ -59,6 +59,7 @@ public sealed class JournalEntryConfiguration : IEntityTypeConfiguration<Journal
         builder.Property(entry => entry.PayloadHash).HasMaxLength(64);
         builder.Property(entry => entry.Description).HasMaxLength(280);
         builder.Property(entry => entry.CorrelationId).HasMaxLength(64);
+        builder.Property(entry => entry.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
 
         builder.HasIndex(entry => entry.Reference).IsUnique().HasDatabaseName("ux_journal_entries_reference");
 
@@ -70,6 +71,11 @@ public sealed class JournalEntryConfiguration : IEntityTypeConfiguration<Journal
             .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
         builder.HasIndex(entry => entry.CreatedAt).HasDatabaseName("ix_journal_entries_created_at");
+
+        // A reversal points at what it undoes, and the original points at the entry that undid it.
+        // Both are nullable: most entries are never reversed.
+        builder.HasIndex(entry => entry.ReversalOfEntryId).HasDatabaseName("ix_journal_entries_reversal_of");
+        builder.HasIndex(entry => entry.UserId).HasDatabaseName("ix_journal_entries_user_id");
 
         builder.HasMany(entry => entry.Lines)
             .WithOne()

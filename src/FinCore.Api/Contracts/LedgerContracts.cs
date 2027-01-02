@@ -37,7 +37,8 @@ public sealed record TransferResponse(
     string Currency,
     string? Description,
     DateTimeOffset CreatedAt,
-    bool Replayed);
+    bool Replayed,
+    string Status);
 
 public sealed record MoneyRequest(
     [property: Range(1, long.MaxValue, ErrorMessage = "The amount must be at least 1 minor unit.")] long AmountMinor,
@@ -51,7 +52,8 @@ public sealed record StatementLineResponse(
     long AmountMinor,
     long BalanceAfterMinor,
     string? Description,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string Status);
 
 public sealed record StatementResponse(
     Guid AccountId,
@@ -85,4 +87,43 @@ public sealed record PostingResponse(
     string Kind,
     string? Description,
     DateTimeOffset CreatedAt,
-    IReadOnlyList<PostingLineResponse> Lines);
+    IReadOnlyList<PostingLineResponse> Lines,
+    string Status,
+    string? ReversalOf,
+    string? ReversedBy);
+
+/// <summary>
+/// A request to undo a posting. The reason is free text and ends up on the reversal entry, which
+/// is the only place a reader will later find out why the money came back.
+/// </summary>
+public sealed record ReversalRequest([property: MaxLength(280)] string? Reason);
+
+public sealed record ReversalResponse(
+    string Reference,
+    string Reverses,
+    long AmountMinor,
+    string Currency,
+    string Status,
+    DateTimeOffset CreatedAt,
+    bool Replayed);
+
+/// <summary>
+/// One row of the customer's own transaction feed: the posting, not the line. <c>AmountMinor</c>
+/// is the size of the posting - the total it debited - so a transfer of 100.00 with a 2.50 fee
+/// reads as 102.50 moved, with the fee broken out on the transfer itself.
+/// </summary>
+public sealed record TransactionSummaryResponse(
+    string Reference,
+    string Kind,
+    string Status,
+    string? Description,
+    string Currency,
+    long AmountMinor,
+    int LineCount,
+    string? ReversalOf,
+    string? ReversedBy,
+    DateTimeOffset CreatedAt);
+
+public sealed record TransactionListResponse(
+    IReadOnlyList<TransactionSummaryResponse> Items,
+    Guid? NextCursor);

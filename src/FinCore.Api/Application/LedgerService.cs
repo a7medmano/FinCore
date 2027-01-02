@@ -10,6 +10,12 @@ namespace FinCore.Api.Application;
 
 public sealed record LedgerOutcome(JournalEntry Entry, bool Replayed, long FeeMinor);
 
+/// <summary>What a reversal did: the entry it wrote and the entry it undid.</summary>
+public sealed record ReversalOutcome(JournalEntry Reversal, JournalEntry Original, bool Replayed);
+
+/// <summary>One row of the customer's feed, with the references a client can actually use.</summary>
+public sealed record TransactionRow(JournalEntry Entry, string? ReversalOf, string? ReversedBy);
+
 /// <summary>
 /// The only place money moves.
 ///
@@ -399,16 +405,299 @@ public sealed class LedgerService(
         string currency,
         string? description)
     {
-        string canonical = string.Join(
-            '|',
-            kind,
+        return HashCanonical(
+            kind.ToString(),
             debitAccountId.ToString("N"),
             creditAccountId.ToString("N"),
             amountMinor.ToString(System.Globalization.CultureInfo.InvariantCulture),
             currency,
             description?.Trim() ?? string.Empty);
+    }
 
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
+    /// <summary>A stable fingerprint of an ordered list of request fields.</summary>
+    private static string HashCanonical(params string[] parts) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|', parts)))).ToLowerInvariant();
+
+    /// <summary>
+    /// Undoes a posting by writing its mirror image. Nothing is deleted and nothing is edited: the
+    /// original keeps its lines and gains a status, and a second balanced entry explains the money
+    /// coming back - which is the only kind of correction that survives an audit.
+    ///
+    /// The reversal is exact, fees included: reversing a transfer that charged 2.50 returns the
+    /// 2.50 as well. It can still fail with <c>insufficient-funds</c>, and that is correct: a
+    /// receiver who already spent the money cannot be debited for it.
+    /// </summary>
+    public async Task<(ReversalOutcome? Outcome, string? Error)> ReverseAsync(
+        Guid userId,
+        string reference,
+        string? reason,
+        string? idempotencyKey,
+        string? correlationId,
+        bool isAdmin,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(reference))
+        {
+            return (null, ProblemCodes.NotFound);
+        }
+
+        string trimmedKey = idempotencyKey?.Trim() ?? string.Empty;
+        string payloadHash = HashCanonical(
+            JournalKind.Reversal.ToString(),
+            reference.Trim(),
+            reason?.Trim() ?? string.Empty);
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        if (trimmedKey.Length > 0)
+        {
+            var existing = await FindTrackedByIdempotencyKeyAsync(userId, trimmedKey, cancellationToken);
+            if (existing is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                if (!string.Equals(existing.PayloadHash, payloadHash, StringComparison.Ordinal))
+                {
+                    return (null, ProblemCodes.IdempotencyKeyReuse);
+                }
+
+                var originalOfReplay = existing.ReversalOfEntryId is null
+                    ? null
+                    : await dbContext.JournalEntries.AsNoTracking()
+                        .Include(entry => entry.Lines)
+                        .SingleOrDefaultAsync(entry => entry.Id == existing.ReversalOfEntryId, cancellationToken);
+
+                return originalOfReplay is null
+                    ? (null, ProblemCodes.NotFound)
+                    : (new ReversalOutcome(existing, originalOfReplay, Replayed: true), null);
+            }
+        }
+
+        // The row is locked before its status is read, so two reversals of the same posting queue
+        // instead of both deciding it is still Posted and both refunding it.
+        var originalId = await dbContext.JournalEntries.AsNoTracking()
+            .Where(entry => entry.Reference == reference.Trim() && (isAdmin || entry.UserId == userId))
+            .Select(entry => (Guid?)entry.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (originalId is null)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return (null, ProblemCodes.NotFound);
+        }
+
+        await dbContext.Database.ExecuteSqlRawAsync(
+            "SELECT 1 FROM \"JournalEntries\" WHERE \"Id\" = {0} FOR UPDATE",
+            [originalId.Value],
+            cancellationToken);
+
+        var original = await dbContext.JournalEntries
+            .Include(entry => entry.Lines)
+            .SingleAsync(entry => entry.Id == originalId.Value, cancellationToken);
+
+        try
+        {
+            original.EnsureReversible();
+        }
+        catch (DomainException exception)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return (null, MapDomainError(exception));
+        }
+
+        var accounts = await LockAccountsAsync(
+            original.Lines.Select(line => line.AccountId).ToArray(),
+            cancellationToken);
+        var accountsById = accounts.ToDictionary(account => account.Id);
+
+        if (original.Lines.Any(line => !accountsById.ContainsKey(line.AccountId)))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return (null, ProblemCodes.NotFound);
+        }
+
+        var reversal = JournalEntry.Create(
+            JournalKind.Reversal,
+            original.UserId,
+            trimmedKey.Length == 0 ? null : trimmedKey,
+            payloadHash,
+            string.IsNullOrWhiteSpace(reason) ? $"Reversal of {original.Reference}" : reason,
+            correlationId,
+            timeProvider.GetUtcNow(),
+            original.Id);
+
+        try
+        {
+            // The mirror of the original, line for line: every debit becomes a credit, in the same
+            // account order, so a reversal of a reversal would be the original again.
+            foreach (var line in original.Lines.OrderBy(line => line.Id))
+            {
+                var account = accountsById[line.AccountId];
+                var direction = line.Direction == EntryDirection.Debit
+                    ? EntryDirection.Credit
+                    : EntryDirection.Debit;
+
+                reversal.Post(account, direction, line.AmountMinor);
+            }
+
+            reversal.EnsureBalanced();
+        }
+        catch (DomainException exception)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return (null, MapDomainError(exception));
+        }
+
+        original.MarkReversed(reversal.Id);
+        dbContext.JournalEntries.Add(reversal);
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            logger.LogWarning("Concurrent reversal of {Reference}; the caller should retry.", original.Reference);
+            return (null, ProblemCodes.ConcurrentUpdate);
+        }
+        catch (DbUpdateException)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+
+            var winner = trimmedKey.Length == 0
+                ? null
+                : await FindByIdempotencyKeyAsync(userId, trimmedKey, cancellationToken);
+
+            return winner is not null
+                ? (new ReversalOutcome(winner, original, Replayed: true), null)
+                : throw new InvalidOperationException("A reversal failed for a reason other than a duplicate key.");
+        }
+
+        return (new ReversalOutcome(reversal, original, Replayed: false), null);
+    }
+
+    /// <summary>
+    /// The customer's own transaction feed: every posting that belongs to them, newest first,
+    /// filterable by wallet, kind, status and period. A statement answers "what happened to this
+    /// wallet"; this answers "what have I done", which is the question a support ticket asks.
+    /// </summary>
+    public async Task<(IReadOnlyList<TransactionRow> Items, Guid? NextCursor)> ListTransactionsAsync(
+        Guid userId,
+        Guid? accountId,
+        JournalKind? kind,
+        JournalStatus? status,
+        DateTimeOffset? from,
+        DateTimeOffset? to,
+        int limit,
+        Guid? before,
+        CancellationToken cancellationToken)
+    {
+        int size = Math.Clamp(limit, 1, 100);
+
+        var query = dbContext.JournalEntries
+            .AsNoTracking()
+            .Include(entry => entry.Lines)
+            .Where(entry => entry.UserId == userId);
+
+        if (accountId is not null)
+        {
+            query = query.Where(entry => entry.Lines.Any(line => line.AccountId == accountId.Value));
+        }
+
+        if (kind is not null)
+        {
+            query = query.Where(entry => entry.Kind == kind.Value);
+        }
+
+        if (status is not null)
+        {
+            query = query.Where(entry => entry.Status == status.Value);
+        }
+
+        if (from is not null)
+        {
+            query = query.Where(entry => entry.CreatedAt >= from.Value);
+        }
+
+        if (to is not null)
+        {
+            query = query.Where(entry => entry.CreatedAt <= to.Value);
+        }
+
+        if (before is not null)
+        {
+            query = query.Where(entry => entry.Id < before.Value);
+        }
+
+        var rows = await query
+            .OrderByDescending(entry => entry.Id)
+            .Take(size + 1)
+            .ToListAsync(cancellationToken);
+
+        bool hasMore = rows.Count > size;
+        var page = hasMore ? rows.Take(size).ToList() : rows;
+
+        var linkedIds = page
+            .SelectMany(entry => new[] { entry.ReversalOfEntryId, entry.ReversedByEntryId })
+            .Where(id => id is not null)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToArray();
+
+        // One query for every linked reference on the page, rather than one per row.
+        var references = linkedIds.Length == 0
+            ? new Dictionary<Guid, string>()
+            : await dbContext.JournalEntries
+                .AsNoTracking()
+                .Where(entry => linkedIds.Contains(entry.Id))
+                .Select(entry => new { entry.Id, entry.Reference })
+                .ToDictionaryAsync(row => row.Id, row => row.Reference, cancellationToken);
+
+        var items = page
+            .Select(entry => new TransactionRow(
+                entry,
+                entry.ReversalOfEntryId is { } reversalOf && references.TryGetValue(reversalOf, out string? ofReference)
+                    ? ofReference
+                    : null,
+                entry.ReversedByEntryId is { } reversedBy && references.TryGetValue(reversedBy, out string? byReference)
+                    ? byReference
+                    : null))
+            .ToList();
+
+        return (items, hasMore ? page[^1].Id : null);
+    }
+
+    /// <summary>Resolves the postings this one points at, so a response can speak in references.</summary>
+    public async Task<(string? ReversalOf, string? ReversedBy)> LinkedReferencesAsync(
+        JournalEntry entry,
+        CancellationToken cancellationToken)
+    {
+        var ids = new[] { entry.ReversalOfEntryId, entry.ReversedByEntryId }
+            .Where(id => id is not null)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToArray();
+
+        if (ids.Length == 0)
+        {
+            return (null, null);
+        }
+
+        var references = await dbContext.JournalEntries
+            .AsNoTracking()
+            .Where(candidate => ids.Contains(candidate.Id))
+            .Select(candidate => new { candidate.Id, candidate.Reference })
+            .ToDictionaryAsync(row => row.Id, row => row.Reference, cancellationToken);
+
+        return (
+            entry.ReversalOfEntryId is { } reversalOf && references.TryGetValue(reversalOf, out string? ofReference)
+                ? ofReference
+                : null,
+            entry.ReversedByEntryId is { } reversedBy && references.TryGetValue(reversedBy, out string? byReference)
+                ? byReference
+                : null);
     }
 
     private static string MapDomainError(DomainException exception) => exception switch
@@ -418,6 +707,7 @@ public sealed class LedgerService(
         AccountNotActiveException => ProblemCodes.AccountNotActive,
         InvalidAmountException => ProblemCodes.InvalidAmount,
         UnbalancedJournalEntryException => ProblemCodes.UnbalancedEntry,
+        EntryNotReversibleException => ProblemCodes.EntryNotReversible,
         _ => ProblemCodes.ValidationFailed,
     };
 }

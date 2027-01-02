@@ -174,6 +174,42 @@ public sealed class ApiHost : IAsyncLifetime
         return await client.SendAsync(request);
     }
 
+    public async Task<HttpResponseMessage> ReverseRawAsync(
+        Session session,
+        string reference,
+        string? idempotencyKey,
+        string? reason = "customer asked for a refund")
+    {
+        using var client = Authorized(session.Token);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/transfers/{reference}/reverse")
+        {
+            Content = JsonContent.Create(new { reason }),
+        };
+
+        if (idempotencyKey is not null)
+        {
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
+        }
+
+        return await client.SendAsync(request);
+    }
+
+    public async Task<TransactionListResponse> ListTransactionsAsync(Session session, string? query = null)
+    {
+        using var client = Authorized(session.Token);
+        var response = await client.GetAsync("/api/v1/transactions" + (query ?? string.Empty));
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<TransactionListResponse>(Json))!;
+    }
+
+    public async Task<PostingResponse> GetPostingAsync(Session session, string reference)
+    {
+        using var client = Authorized(session.Token);
+        var response = await client.GetAsync($"/api/v1/transfers/{reference}");
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<PostingResponse>(Json))!;
+    }
+
     /// <summary>Grants the Admin role, then signs in again so the new token carries the claim.</summary>
     public async Task<Session> PromoteToAdminAsync(Session session)
     {

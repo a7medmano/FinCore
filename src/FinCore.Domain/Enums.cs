@@ -29,4 +29,22 @@ public enum JournalKind
     Deposit,
     Withdrawal,
     Adjustment,
+
+    /// <summary>
+    /// The mirror of an earlier posting. A reversal is a journal entry like any other, which is
+    /// what makes "undo" auditable: the original stays exactly as it was written, and a second
+    /// balanced entry explains why the money came back.
+    /// </summary>
+    Reversal,
+}
+
+/// <summary>
+/// The life of a posting. Money moves once, when the entry is written; the status records whether
+/// something later took it back. There is no "pending" state because nothing here is
+/// asynchronous: an entry that exists has already moved the money.
+/// </summary>
+public enum JournalStatus
+{
+    Posted,
+    Reversed,
 }

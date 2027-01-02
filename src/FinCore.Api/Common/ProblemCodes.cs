@@ -25,6 +25,7 @@ public static class ProblemCodes
     public const string InvalidAmount = "invalid-amount";
     public const string SameAccount = "same-account";
     public const string UnbalancedEntry = "unbalanced-entry";
+    public const string EntryNotReversible = "entry-not-reversible";
 
     // Request-shape rules
     public const string IdempotencyKeyRequired = "idempotency-key-required";

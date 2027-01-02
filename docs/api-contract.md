@@ -227,6 +227,7 @@ X-Sandbox-Secret: …
 | POST | `/api/v1/admin/accounts/{id}/freeze` | Bearer + Admin | Stop an account moving money |
 | POST | `/api/v1/admin/accounts/{id}/unfreeze` | Bearer + Admin | Let it move again |
 | GET | `/api/v1/admin/ledger/integrity` | Bearer + Admin | Recompute every balance from the ledger |
+| GET | `/api/v1/admin/audit-log` | Bearer + Admin | Who did what: operator actions, newest first |
 
 A frozen account answers `409 account-not-active` on any debit or credit. System accounts cannot be
 frozen (`403 forbidden`): that would stop deposits for every customer at once.
@@ -241,6 +242,31 @@ The integrity report, from the deployed database:
 
 `sumOfAllBalancesMinor` is zero because every posting has two sides: what the customers hold is
 exactly what the settlement account owes the outside world.
+
+### The audit log
+
+`GET /api/v1/admin/audit-log?action=&actorUserId=&targetId=&from=&to=&page=&pageSize=`
+
+Every operator action that changes something is recorded by the same save that changed it, so the
+record cannot be skipped and a rolled-back action leaves none behind. There is no endpoint to edit
+or delete an entry: a trail that can be rewritten answers a different question than the one it was
+written for.
+
+```json
+GET /api/v1/admin/audit-log?action=account.frozen&targetId=ACC-EGP-099334
+
+200
+{"items":[{"id":"01a4…","actorUserId":"01a2…","actorEmail":"admin@fincore.dev",
+ "action":"account.frozen","targetType":"account","targetId":"ACC-EGP-099334",
+ "summary":"Wallet ACC-EGP-099334 (EGP) was frozen by an operator.",
+ "correlationId":"0HN7…","createdAt":"2027-01-02T12:00:00+00:00"}],
+ "page":1,"pageSize":20,"totalItems":1,"totalPages":1}
+```
+
+Actions recorded today: `account.frozen`, `account.unfrozen`, `transfer.reversed`,
+`webhook.created`, `webhook.deleted`, `webhook.secret-rotated`. `targetId` is the public
+identifier - an account code, a posting reference, a webhook URL - not a row id, so an operator can
+search with what they already have. An unknown `action` returns an empty page, never everything.
 
 ## 6. Health
 

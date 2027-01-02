@@ -65,6 +65,7 @@ builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<LedgerService>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<WebhookService>();
+builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<TokenService>();
 
 builder.Services

@@ -22,6 +22,18 @@ public sealed record IntegrityAccountRow(
     long LedgerBalanceMinor,
     int LineCount);
 
+/// <summary>One recorded operator action. The actor's email is resolved at read time.</summary>
+public sealed record AuditEntryResponse(
+    Guid Id,
+    Guid? ActorUserId,
+    string? ActorEmail,
+    string Action,
+    string TargetType,
+    string? TargetId,
+    string Summary,
+    string? CorrelationId,
+    DateTimeOffset CreatedAt);
+
 public sealed record IntegrityResponse(
     bool IsConsistent,
     int AccountsChecked,

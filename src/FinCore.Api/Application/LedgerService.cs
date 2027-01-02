@@ -671,6 +671,14 @@ public sealed class LedgerService(
 
         original.MarkReversed(reversal.Id);
         dbContext.JournalEntries.Add(reversal);
+
+        AuditLog.Record(
+            dbContext,
+            userId,
+            AuditActions.TransferReversed,
+            "journal-entry",
+            original.Reference,
+            $"Reversed {original.Reference} with {reversal.Reference}: {reversal.Description}");
         WebhookPublisher.PublishJournal(
             dbContext,
             timeProvider,

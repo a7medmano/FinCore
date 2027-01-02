@@ -17,7 +17,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102134746_WebhookOutbox";
+    public override string LastMigrationId => "20270102140512_AdminAuditLog";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -85,6 +85,59 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_accounts_balance_non_negative", "\"IsSystem\" OR \"BalanceMinor\" >= 0");
                     });
+            });
+
+        modelBuilder.Entity("FinCore.Domain.AuditEntry", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)");
+
+                b.Property<Guid?>("ActorUserId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("CorrelationId")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Summary")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<string>("TargetId")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)");
+
+                b.Property<string>("TargetType")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Action")
+                    .HasDatabaseName("ix_audit_entries_action");
+
+                b.HasIndex("ActorUserId");
+
+                b.HasIndex("CreatedAt")
+                    .HasDatabaseName("ix_audit_entries_created_at");
+
+                b.HasIndex("TargetType", "TargetId")
+                    .HasDatabaseName("ix_audit_entries_target");
+
+                b.ToTable("AuditEntries");
             });
 
         modelBuilder.Entity("FinCore.Domain.JournalEntry", b =>
@@ -438,6 +491,14 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("FinCore.Domain.AuditEntry", b =>
+            {
+                b.HasOne("FinCore.Domain.User", null)
+                    .WithMany()
+                    .HasForeignKey("ActorUserId")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("FinCore.Domain.LedgerLine", b =>

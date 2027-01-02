@@ -61,15 +61,22 @@ public sealed class AdminService(AppDbContext dbContext, TimeProvider timeProvid
         return Paging.ToResponse(items, normalisedPage, normalisedSize, total);
     }
 
-    public Task<(AdminAccountResponse? Account, string? Error)> FreezeAsync(Guid accountId, CancellationToken cancellationToken) =>
-        SetStatusAsync(accountId, freeze: true, cancellationToken);
+    public Task<(AdminAccountResponse? Account, string? Error)> FreezeAsync(
+        Guid accountId,
+        Guid? actorUserId,
+        CancellationToken cancellationToken) =>
+        SetStatusAsync(accountId, freeze: true, actorUserId, cancellationToken);
 
-    public Task<(AdminAccountResponse? Account, string? Error)> UnfreezeAsync(Guid accountId, CancellationToken cancellationToken) =>
-        SetStatusAsync(accountId, freeze: false, cancellationToken);
+    public Task<(AdminAccountResponse? Account, string? Error)> UnfreezeAsync(
+        Guid accountId,
+        Guid? actorUserId,
+        CancellationToken cancellationToken) =>
+        SetStatusAsync(accountId, freeze: false, actorUserId, cancellationToken);
 
     private async Task<(AdminAccountResponse? Account, string? Error)> SetStatusAsync(
         Guid accountId,
         bool freeze,
+        Guid? actorUserId,
         CancellationToken cancellationToken)
     {
         var account = await dbContext.Accounts.SingleOrDefaultAsync(candidate => candidate.Id == accountId, cancellationToken);
@@ -100,6 +107,14 @@ public sealed class AdminService(AppDbContext dbContext, TimeProvider timeProvid
         {
             return (null, exception is AccountNotActiveException ? ProblemCodes.AccountNotActive : ProblemCodes.ValidationFailed);
         }
+
+        AuditLog.Record(
+            dbContext,
+            actorUserId,
+            freeze ? AuditActions.AccountFrozen : AuditActions.AccountUnfrozen,
+            "account",
+            account.Code,
+            $"Wallet {account.Code} ({account.Currency}) was {(freeze ? "frozen" : "unfrozen")} by an operator.");
 
         WebhookPublisher.PublishAccountStatus(
             dbContext,

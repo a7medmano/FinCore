@@ -49,6 +49,13 @@ public sealed class WebhookService(
         }
 
         dbContext.WebhookEndpoints.Add(endpoint);
+        AuditLog.Record(
+            dbContext,
+            userId,
+            AuditActions.WebhookCreated,
+            "webhook",
+            endpoint.Url,
+            $"Registered a webhook for {string.Join(", ", endpoint.EventTypes)}.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return (endpoint, secret, null);
@@ -73,6 +80,13 @@ public sealed class WebhookService(
         }
 
         dbContext.WebhookEndpoints.Remove(endpoint);
+        AuditLog.Record(
+            dbContext,
+            userId,
+            AuditActions.WebhookDeleted,
+            "webhook",
+            endpoint.Url,
+            "Deleted a webhook endpoint; deliveries to it stop immediately.");
         await dbContext.SaveChangesAsync(cancellationToken);
         return null;
     }
@@ -93,6 +107,13 @@ public sealed class WebhookService(
 
         string secret = NewSecret();
         endpoint.RotateSecret(secret);
+        AuditLog.Record(
+            dbContext,
+            userId,
+            AuditActions.WebhookSecretRotated,
+            "webhook",
+            endpoint.Url,
+            "Rotated the signing secret; the previous secret no longer signs anything.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return (endpoint, secret, null);

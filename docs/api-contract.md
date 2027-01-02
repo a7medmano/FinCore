@@ -86,6 +86,8 @@ GET /api/v1/accounts/{id}/statement?limit=2&before=01a2…
 | --- | --- | --- | --- |
 | POST | `/api/v1/transfers` | Bearer + `Idempotency-Key` | Move money between two wallets (201 new, 200 replay) |
 | GET | `/api/v1/transfers/{reference}` | Bearer | Read one posting with every line (200) |
+| POST | `/api/v1/transfers/{reference}/reverse` | Bearer + `Idempotency-Key` | Undo a posting (201 new, 200 replay) |
+| GET | `/api/v1/transactions` | Bearer | Your own postings, newest first, with filters (200) |
 
 ```json
 POST /api/v1/transfers
@@ -116,6 +118,38 @@ Idempotency-Key: live-1798479401
    {"accountId":"01a2…","direction":"Credit","amountMinor":250,"balanceAfterMinor":250,"currency":"EGP"}
  ]}
 ```
+
+### Reversals
+
+A posting is never deleted or edited. A reversal writes its mirror image - the same accounts, the
+same amounts, the opposite directions, fees included - and marks the original `Reversed`, with a
+link in both directions. That is the only kind of correction that leaves an audit trail.
+
+```json
+POST /api/v1/transfers/TRF-20261228-00805DA5/reverse
+Idempotency-Key: refund-1798479401
+{"reason": "sent to the wrong wallet"}
+
+201
+{"reference":"REV-20270102-4B2C1A09","reverses":"TRF-20261228-00805DA5","amountMinor":10250,
+ "currency":"EGP","status":"Posted","createdAt":"2027-01-02T12:00:00+00:00","replayed":false}
+```
+
+- `amountMinor` is the total the reversal moved: the original's debit total, fee included.
+- The same key with the same reference replays (`200`, `replayed: true`); the same key with a
+  different reference is `409 idempotency-key-reuse`.
+- Reversing twice, or reversing a reversal, is `409 entry-not-reversible`.
+- A reversal can fail with `409 insufficient-funds`: a receiver who already spent the money cannot
+  be debited for it. Nothing moves, and the original stays `Posted`.
+
+### The transaction feed
+
+`GET /api/v1/transactions?accountId=&kind=&status=&from=&to=&limit=&before=`
+
+Every posting that belongs to the caller, newest first, keyset-paginated on the id. `kind` is one of
+`Transfer`, `Deposit`, `Withdrawal`, `Adjustment`, `Reversal`; `status` is `Posted` or `Reversed`. An
+unknown value is a `400`, not a silently ignored filter. Each row carries `reversalOf` and
+`reversedBy` as references, and `amountMinor` is the size of the posting (its debit total).
 
 ## 4. Sandbox funding
 
@@ -194,11 +228,57 @@ Every error is `application/problem+json`:
 | `concurrent-update` | 409 | The row changed under the request; retry with the same key |
 | `invalid-sandbox-secret` | 401 | Missing or wrong `X-Sandbox-Secret` |
 | `unbalanced-entry` | 409 | The posting was refused because its sides did not match |
+| `entry-not-reversible` | 409 | The posting is already reversed, or is a reversal |
+| `too-many-webhooks` | 409 | The endpoint cap for this account is reached |
 | `service-unavailable` | 503 | A system account is missing |
 | `internal` | 500 | Unexpected; quote the `traceId` |
 
 A request for someone else's wallet answers `404`, not `403`: a 403 would confirm that the id
 exists, which is an enumeration oracle.
+
+## 7. Webhooks
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| POST | `/api/v1/webhooks` | Bearer | Register a receiver; the signing secret is in the response (201) |
+| GET | `/api/v1/webhooks` | Bearer | List your receivers (never their secrets) |
+| DELETE | `/api/v1/webhooks/{id}` | Bearer | Stop delivering to it (204) |
+| POST | `/api/v1/webhooks/{id}/rotate-secret` | Bearer | Replace the secret, return the new one (200) |
+| GET | `/api/v1/webhook-events` | Bearer | Your events with their delivery state |
+| GET | `/api/v1/webhook-events/{id}/deliveries` | Bearer | Every attempt, with the status code |
+| POST | `/api/v1/webhook-events/{id}/redeliver` | Bearer | Put an event back in the queue (202) |
+
+```json
+POST /api/v1/webhooks
+{"url":"https://example.com/hooks","description":"orders","eventTypes":["transfer.posted"]}
+
+201
+{"id":"01a3…","url":"https://example.com/hooks","description":"orders",
+ "eventTypes":["transfer.posted"],"status":"Active","createdAt":"2027-01-02T12:00:00+00:00",
+ "secret":"whsec_9f2c…"}
+```
+
+- `eventTypes` takes one or more of `transfer.posted`, `deposit.posted`, `withdrawal.posted`,
+  `transfer.reversed`, `account.frozen`, `account.unfrozen`, or `"*"`. An unknown type is a `400`.
+- The URL must be absolute `http`/`https` and must not resolve to a loopback, private, link-local or
+  metadata address. `http://169.254.169.254/…` is refused.
+- **The secret is returned once.** It is not in the list response; rotate it if it is lost.
+
+A delivery is a `POST` with the payload as the body and these headers:
+
+| Header | Meaning |
+| --- | --- |
+| `X-FinCore-Signature` | `t=<unix seconds>,v1=<hex hmac-sha256 of "t.body">` |
+| `X-FinCore-Event-Id` | the event id, stable across retries and replays |
+| `X-FinCore-Event-Type` | e.g. `transfer.posted` |
+| `X-FinCore-Delivery-Attempt` | 1 for the first attempt |
+
+Verify by recomputing the HMAC over `"<t>.<raw body>"` with the signing secret, comparing in constant
+time, and rejecting a `t` more than five minutes from your clock. Delivery is **at-least-once**:
+dedupe on `X-FinCore-Event-Id`, never on the body.
+
+Any `2xx` is success. Anything else is retried after 1m, 5m, 30m, 2h, 6h; after the fifth failure
+the event is `Failed` and keeps the last error, and `redeliver` puts it back in the queue.
 
 ## 8. Rules a client can rely on
 
@@ -209,3 +289,6 @@ exists, which is an enumeration oracle.
    statement can be verified without replaying the whole history.
 4. The sum of all balances in the system is zero. If it is not, `admin/ledger/integrity` says which
    account drifted.
+5. A reversal never deletes anything: the original stays, marked `Reversed`, and the two entries
+   point at each other.
+6. A webhook is delivered at least once and carries an id to dedupe on.

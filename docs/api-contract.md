@@ -42,6 +42,7 @@ token is contained at the cost of one sign-in.
 | --- | --- | --- | --- |
 | POST | `/api/v1/accounts` | Bearer | Open a wallet in a currency (201) |
 | GET | `/api/v1/accounts` | Bearer | List your wallets (200) |
+| GET | `/api/v1/accounts/lookup` | Bearer | Find a wallet by code or by its owner's email (200) |
 | GET | `/api/v1/accounts/{accountId}` | Bearer | Read one wallet (200) |
 | GET | `/api/v1/accounts/{accountId}/statement` | Bearer | Page through its ledger lines (200) |
 
@@ -80,12 +81,38 @@ GET /api/v1/accounts/{id}/statement?limit=2&before=01a2…
 `limit` is 1–100 (default 20). `nextCursor` is the `lineId` to pass as `before` for the next page;
 `null` means the statement is exhausted.
 
+### Finding the wallet to send to
+
+A person knows their friend's email, not a UUID. `GET /api/v1/accounts/lookup` takes **exactly one**
+of `code` or `email`, both exact matches, and answers with the wallets it found:
+
+```json
+GET /api/v1/accounts/lookup?email=sara@fincore.dev
+
+200
+{"wallets":[
+  {"accountId":"01a2…","code":"ACC-EGP-099334","currency":"EGP","ownerName":"Sara Hassan","isSelf":false},
+  {"accountId":"01a3…","code":"ACC-USD-772011","currency":"USD","ownerName":"Sara Hassan","isSelf":false}
+]}
+```
+
+- `accountId` is included because it is what `POST /api/v1/transfers` takes. **No balance is
+  returned**: how much someone holds is their business, not the sender's.
+- An email can own one wallet per currency, so the answer is a list.
+- System accounts (settlement, fees) are never findable.
+- No code or email: `400 validation-failed`. Both: the same. Nothing found: `404 not-found`.
+- The lookup is exact-match on purpose. There is no partial search and no "list customers" call:
+  that would turn a wallet into a directory.
+
 ## 3. Transfers
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
+| POST | `/api/v1/transfers/preview` | Bearer | What a transfer would cost, without moving anything (200) |
 | POST | `/api/v1/transfers` | Bearer + `Idempotency-Key` | Move money between two wallets (201 new, 200 replay) |
 | GET | `/api/v1/transfers/{reference}` | Bearer | Read one posting with every line (200) |
+| POST | `/api/v1/transfers/{reference}/reverse` | Bearer + `Idempotency-Key` | Undo a posting (201 new, 200 replay) |
+| GET | `/api/v1/transactions` | Bearer | Your own postings, newest first, with filters (200) |
 
 ```json
 POST /api/v1/transfers
@@ -117,6 +144,63 @@ Idempotency-Key: live-1798479401
  ]}
 ```
 
+### Preview
+
+Before sending, a client needs the total. `POST /api/v1/transfers/preview` takes the same body as a
+transfer and answers with the arithmetic, without moving anything:
+
+```json
+POST /api/v1/transfers/preview
+{"fromAccountId":"01a2…","toAccountId":"01a3…","amountMinor":10000,"currency":"EGP"}
+
+200
+{"fromAccountId":"01a2…","toAccountId":"01a3…","fromCode":"ACC-EGP-099334","toCode":"ACC-EGP-551207",
+ "toOwnerName":"Sara Hassan","amountMinor":10000,"feeMinor":250,"totalMinor":10250,
+ "currency":"EGP","fromBalanceMinor":2375000,"sufficientFunds":true}
+```
+
+- `totalMinor` is `amountMinor + feeMinor`: what actually leaves the wallet.
+- `sufficientFunds` is a comparison against the balance at the moment of the call, **not a
+  reservation**. Nothing is held and nothing is locked, so the transfer itself can still answer
+  `409 insufficient-funds` if the balance moves in between. A client should show the total and let
+  the transfer be the authority.
+- Insufficient funds is a `200` with `sufficientFunds: false`, because "you are 150 short" is the
+  useful thing to show. Everything else the transfer would refuse - a frozen wallet, mixed
+  currencies, someone else's wallet - is refused here with the same code.
+- No `Idempotency-Key` is needed: a read has nothing to make idempotent.
+
+### Reversals
+
+A posting is never deleted or edited. A reversal writes its mirror image - the same accounts, the
+same amounts, the opposite directions, fees included - and marks the original `Reversed`, with a
+link in both directions. That is the only kind of correction that leaves an audit trail.
+
+```json
+POST /api/v1/transfers/TRF-20261228-00805DA5/reverse
+Idempotency-Key: refund-1798479401
+{"reason": "sent to the wrong wallet"}
+
+201
+{"reference":"REV-20270102-4B2C1A09","reverses":"TRF-20261228-00805DA5","amountMinor":10250,
+ "currency":"EGP","status":"Posted","createdAt":"2027-01-02T12:00:00+00:00","replayed":false}
+```
+
+- `amountMinor` is the total the reversal moved: the original's debit total, fee included.
+- The same key with the same reference replays (`200`, `replayed: true`); the same key with a
+  different reference is `409 idempotency-key-reuse`.
+- Reversing twice, or reversing a reversal, is `409 entry-not-reversible`.
+- A reversal can fail with `409 insufficient-funds`: a receiver who already spent the money cannot
+  be debited for it. Nothing moves, and the original stays `Posted`.
+
+### The transaction feed
+
+`GET /api/v1/transactions?accountId=&kind=&status=&from=&to=&limit=&before=`
+
+Every posting that belongs to the caller, newest first, keyset-paginated on the id. `kind` is one of
+`Transfer`, `Deposit`, `Withdrawal`, `Adjustment`, `Reversal`; `status` is `Posted` or `Reversed`. An
+unknown value is a `400`, not a silently ignored filter. Each row carries `reversalOf` and
+`reversedBy` as references, and `amountMinor` is the size of the posting (its debit total).
+
 ## 4. Sandbox funding
 
 | Method | Path | Auth | Purpose |
@@ -143,6 +227,7 @@ X-Sandbox-Secret: …
 | POST | `/api/v1/admin/accounts/{id}/freeze` | Bearer + Admin | Stop an account moving money |
 | POST | `/api/v1/admin/accounts/{id}/unfreeze` | Bearer + Admin | Let it move again |
 | GET | `/api/v1/admin/ledger/integrity` | Bearer + Admin | Recompute every balance from the ledger |
+| GET | `/api/v1/admin/audit-log` | Bearer + Admin | Who did what: operator actions, newest first |
 
 A frozen account answers `409 account-not-active` on any debit or credit. System accounts cannot be
 frozen (`403 forbidden`): that would stop deposits for every customer at once.
@@ -157,6 +242,31 @@ The integrity report, from the deployed database:
 
 `sumOfAllBalancesMinor` is zero because every posting has two sides: what the customers hold is
 exactly what the settlement account owes the outside world.
+
+### The audit log
+
+`GET /api/v1/admin/audit-log?action=&actorUserId=&targetId=&from=&to=&page=&pageSize=`
+
+Every operator action that changes something is recorded by the same save that changed it, so the
+record cannot be skipped and a rolled-back action leaves none behind. There is no endpoint to edit
+or delete an entry: a trail that can be rewritten answers a different question than the one it was
+written for.
+
+```json
+GET /api/v1/admin/audit-log?action=account.frozen&targetId=ACC-EGP-099334
+
+200
+{"items":[{"id":"01a4…","actorUserId":"01a2…","actorEmail":"admin@fincore.dev",
+ "action":"account.frozen","targetType":"account","targetId":"ACC-EGP-099334",
+ "summary":"Wallet ACC-EGP-099334 (EGP) was frozen by an operator.",
+ "correlationId":"0HN7…","createdAt":"2027-01-02T12:00:00+00:00"}],
+ "page":1,"pageSize":20,"totalItems":1,"totalPages":1}
+```
+
+Actions recorded today: `account.frozen`, `account.unfrozen`, `transfer.reversed`,
+`webhook.created`, `webhook.deleted`, `webhook.secret-rotated`. `targetId` is the public
+identifier - an account code, a posting reference, a webhook URL - not a row id, so an operator can
+search with what they already have. An unknown `action` returns an empty page, never everything.
 
 ## 6. Health
 
@@ -194,11 +304,57 @@ Every error is `application/problem+json`:
 | `concurrent-update` | 409 | The row changed under the request; retry with the same key |
 | `invalid-sandbox-secret` | 401 | Missing or wrong `X-Sandbox-Secret` |
 | `unbalanced-entry` | 409 | The posting was refused because its sides did not match |
+| `entry-not-reversible` | 409 | The posting is already reversed, or is a reversal |
+| `too-many-webhooks` | 409 | The endpoint cap for this account is reached |
 | `service-unavailable` | 503 | A system account is missing |
 | `internal` | 500 | Unexpected; quote the `traceId` |
 
 A request for someone else's wallet answers `404`, not `403`: a 403 would confirm that the id
 exists, which is an enumeration oracle.
+
+## 7. Webhooks
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| POST | `/api/v1/webhooks` | Bearer | Register a receiver; the signing secret is in the response (201) |
+| GET | `/api/v1/webhooks` | Bearer | List your receivers (never their secrets) |
+| DELETE | `/api/v1/webhooks/{id}` | Bearer | Stop delivering to it (204) |
+| POST | `/api/v1/webhooks/{id}/rotate-secret` | Bearer | Replace the secret, return the new one (200) |
+| GET | `/api/v1/webhook-events` | Bearer | Your events with their delivery state |
+| GET | `/api/v1/webhook-events/{id}/deliveries` | Bearer | Every attempt, with the status code |
+| POST | `/api/v1/webhook-events/{id}/redeliver` | Bearer | Put an event back in the queue (202) |
+
+```json
+POST /api/v1/webhooks
+{"url":"https://example.com/hooks","description":"orders","eventTypes":["transfer.posted"]}
+
+201
+{"id":"01a3…","url":"https://example.com/hooks","description":"orders",
+ "eventTypes":["transfer.posted"],"status":"Active","createdAt":"2027-01-02T12:00:00+00:00",
+ "secret":"whsec_9f2c…"}
+```
+
+- `eventTypes` takes one or more of `transfer.posted`, `deposit.posted`, `withdrawal.posted`,
+  `transfer.reversed`, `account.frozen`, `account.unfrozen`, or `"*"`. An unknown type is a `400`.
+- The URL must be absolute `http`/`https` and must not resolve to a loopback, private, link-local or
+  metadata address. `http://169.254.169.254/…` is refused.
+- **The secret is returned once.** It is not in the list response; rotate it if it is lost.
+
+A delivery is a `POST` with the payload as the body and these headers:
+
+| Header | Meaning |
+| --- | --- |
+| `X-FinCore-Signature` | `t=<unix seconds>,v1=<hex hmac-sha256 of "t.body">` |
+| `X-FinCore-Event-Id` | the event id, stable across retries and replays |
+| `X-FinCore-Event-Type` | e.g. `transfer.posted` |
+| `X-FinCore-Delivery-Attempt` | 1 for the first attempt |
+
+Verify by recomputing the HMAC over `"<t>.<raw body>"` with the signing secret, comparing in constant
+time, and rejecting a `t` more than five minutes from your clock. Delivery is **at-least-once**:
+dedupe on `X-FinCore-Event-Id`, never on the body.
+
+Any `2xx` is success. Anything else is retried after 1m, 5m, 30m, 2h, 6h; after the fifth failure
+the event is `Failed` and keeps the last error, and `redeliver` puts it back in the queue.
 
 ## 8. Rules a client can rely on
 
@@ -209,3 +365,8 @@ exists, which is an enumeration oracle.
    statement can be verified without replaying the whole history.
 4. The sum of all balances in the system is zero. If it is not, `admin/ledger/integrity` says which
    account drifted.
+5. A reversal never deletes anything: the original stays, marked `Reversed`, and the two entries
+   point at each other.
+6. A webhook is delivered at least once and carries an id to dedupe on.
+7. A preview is an estimate at the instant it was asked. The transfer is the authority; only its
+   `201` means money moved.

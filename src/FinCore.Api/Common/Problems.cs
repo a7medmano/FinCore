@@ -40,10 +40,12 @@ public static class Problems
         ProblemCodes.InvalidAmount => "Invalid amount",
         ProblemCodes.SameAccount => "Source and destination are the same account",
         ProblemCodes.UnbalancedEntry => "The posting does not balance",
+        ProblemCodes.EntryNotReversible => "The posting cannot be reversed",
         ProblemCodes.IdempotencyKeyRequired => "Idempotency-Key header required",
         ProblemCodes.IdempotencyKeyReuse => "Idempotency key reused with a different request",
         ProblemCodes.ConcurrentUpdate => "The account changed while this request ran",
         ProblemCodes.InvalidSandboxSecret => "Invalid sandbox secret",
+        ProblemCodes.TooManyWebhooks => "Too many webhook endpoints",
         ProblemCodes.RateLimited => "Too many requests",
         _ => "Request could not be completed",
     };

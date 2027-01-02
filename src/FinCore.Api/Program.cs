@@ -41,12 +41,31 @@ builder.Services.AddApiRateLimiting(builder.Configuration);
 builder.Services.AddSpaCors(builder.Configuration);
 
 builder.Services.Configure<LedgerOptions>(builder.Configuration.GetSection(LedgerOptions.SectionName));
+builder.Services.Configure<WebhookOptions>(builder.Configuration.GetSection(WebhookOptions.SectionName));
+
+// Deliveries go through one named client so a test can swap its handler, and so the two rules
+// that matter for webhooks live in one place: no redirects, and a timeout that cannot hold a
+// delivery slot forever.
+builder.Services
+    .AddHttpClient(WebhookHttp.ClientName, client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(Math.Max(1, builder.Configuration.GetValue("Webhooks:TimeoutSeconds", 10)));
+        client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "FinCore-Webhooks/1.0");
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+
+// Registered as the concrete type as well as a hosted service: the loop is the same object, so a
+// test or an operator can call one round without starting a second dispatcher.
+builder.Services.AddSingleton<WebhookDispatcher>();
+builder.Services.AddHostedService(provider => provider.GetRequiredService<WebhookDispatcher>());
 
 // Application services (one per use case) and the token issuer.
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<LedgerService>();
 builder.Services.AddScoped<AdminService>();
+builder.Services.AddScoped<WebhookService>();
+builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<TokenService>();
 
 builder.Services
@@ -106,6 +125,7 @@ app.UseAuthorization();
 app.MapAuthEndpoints();
 app.MapLedgerEndpoints();
 app.MapAdminEndpoints();
+app.MapWebhookEndpoints();
 app.MapHealthEndpoints();
 app.MapOpenApi();
 

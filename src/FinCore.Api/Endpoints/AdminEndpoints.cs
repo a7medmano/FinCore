@@ -33,7 +33,7 @@ public static class AdminEndpoints
             AdminService admin,
             CancellationToken ct) =>
         {
-            var (account, error) = await admin.FreezeAsync(accountId, ct);
+            var (account, error) = await admin.FreezeAsync(accountId, http.User.UserId(), ct);
             return error is not null
                 ? ProblemMapping.ToResult(http, error)
                 : Results.Ok(account);
@@ -53,7 +53,7 @@ public static class AdminEndpoints
             AdminService admin,
             CancellationToken ct) =>
         {
-            var (account, error) = await admin.UnfreezeAsync(accountId, ct);
+            var (account, error) = await admin.UnfreezeAsync(accountId, http.User.UserId(), ct);
             return error is not null
                 ? ProblemMapping.ToResult(http, error)
                 : Results.Ok(account);
@@ -66,6 +66,33 @@ public static class AdminEndpoints
         .Produces<AdminAccountResponse>()
         .ProducesProblem(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status404NotFound);
+
+        app.MapGet("/api/v1/admin/audit-log", async (
+            string? action,
+            Guid? actorUserId,
+            string? targetId,
+            DateTimeOffset? from,
+            DateTimeOffset? to,
+            int? page,
+            int? pageSize,
+            AuditService audit,
+            CancellationToken ct) =>
+            Results.Ok(await audit.ListAsync(
+                action,
+                actorUserId,
+                targetId,
+                from,
+                to,
+                page ?? 1,
+                pageSize ?? 20,
+                ct)))
+        .WithTags("Admin")
+        .WithName("AdminAuditLog")
+        .WithSummary("Who did what: operator actions, newest first")
+        .RequireAuthorization(policy => policy.RequireRole(AdminRole))
+        .RequireRateLimiting(RateLimitingExtensions.ReadPolicy)
+        .Produces<PageResponse<AuditEntryResponse>>()
+        .ProducesProblem(StatusCodes.Status403Forbidden);
 
         app.MapGet("/api/v1/admin/ledger/integrity", async (
             AdminService admin,

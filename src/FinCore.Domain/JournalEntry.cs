@@ -2,8 +2,8 @@ namespace FinCore.Domain;
 
 /// <summary>
 /// One posting: the thing that happened, plus the lines that moved the money. A transfer, a
-/// deposit, a withdrawal and a fee are all journal entries, so there is exactly one way money
-/// can enter, leave or move inside the system.
+/// deposit, a withdrawal, a fee and a reversal are all journal entries, so there is exactly one
+/// way money can enter, leave, move inside or come back out of the system.
 ///
 /// The entry is the unit of atomicity. If its lines do not balance, it does not exist.
 /// </summary>
@@ -19,6 +19,13 @@ public sealed class JournalEntry : AuditableEntity
     public string Reference { get; private set; } = null!;
 
     public JournalKind Kind { get; private set; }
+
+    /// <summary>
+    /// Whether the posting still stands. A reversal does not delete or edit anything: it writes
+    /// the mirror image and marks the original <see cref="JournalStatus.Reversed"/>, which is the
+    /// only kind of correction that keeps the ledger an audit trail.
+    /// </summary>
+    public JournalStatus Status { get; private set; } = JournalStatus.Posted;
 
     /// <summary>Who asked for it. Null for system postings such as a fee sweep.</summary>
     public Guid? UserId { get; private set; }
@@ -40,6 +47,12 @@ public sealed class JournalEntry : AuditableEntity
     /// <summary>The request's correlation id, so a ledger line can be traced back to one HTTP call.</summary>
     public string? CorrelationId { get; private set; }
 
+    /// <summary>Set on a reversal only: the entry it undoes.</summary>
+    public Guid? ReversalOfEntryId { get; private set; }
+
+    /// <summary>Set on a reversed entry only: the reversal that undid it.</summary>
+    public Guid? ReversedByEntryId { get; private set; }
+
     public IReadOnlyList<LedgerLine> Lines => _lines;
 
     public static JournalEntry Create(
@@ -49,15 +62,18 @@ public sealed class JournalEntry : AuditableEntity
         string? payloadHash,
         string? description,
         string? correlationId,
-        DateTimeOffset now) => new()
+        DateTimeOffset now,
+        Guid? reversalOfEntryId = null) => new()
         {
             Reference = NewReference(kind, now),
             Kind = kind,
+            Status = JournalStatus.Posted,
             UserId = userId,
             IdempotencyKey = idempotencyKey,
             PayloadHash = payloadHash,
             Description = Trim(description),
             CorrelationId = correlationId,
+            ReversalOfEntryId = reversalOfEntryId,
         };
 
     /// <summary>
@@ -92,6 +108,32 @@ public sealed class JournalEntry : AuditableEntity
         }
     }
 
+    /// <summary>
+    /// Refuses to take back a posting that cannot be taken back. Reversing a reversal would move
+    /// the money a second time rather than undo the first move, and reversing an already reversed
+    /// entry would double the refund; both are client errors, not ledger states.
+    /// </summary>
+    public void EnsureReversible()
+    {
+        if (Kind == JournalKind.Reversal)
+        {
+            throw new EntryNotReversibleException(Reference, "it is itself a reversal");
+        }
+
+        if (Status == JournalStatus.Reversed)
+        {
+            throw new EntryNotReversibleException(Reference, "it is already reversed");
+        }
+    }
+
+    /// <summary>Marks the entry as undone by the given reversal. Called once, under the row lock.</summary>
+    public void MarkReversed(Guid reversalEntryId)
+    {
+        EnsureReversible();
+        Status = JournalStatus.Reversed;
+        ReversedByEntryId = reversalEntryId;
+    }
+
     /// <summary>Sum of the credited side: the amount the entry moved, fees excluded.</summary>
     public long CreditedMinor => _lines.Where(line => line.Direction == EntryDirection.Credit).Sum(line => line.AmountMinor);
 
@@ -102,6 +144,7 @@ public sealed class JournalEntry : AuditableEntity
             JournalKind.Transfer => "TRF",
             JournalKind.Deposit => "DEP",
             JournalKind.Withdrawal => "WDR",
+            JournalKind.Reversal => "REV",
             _ => "ADJ",
         };
 

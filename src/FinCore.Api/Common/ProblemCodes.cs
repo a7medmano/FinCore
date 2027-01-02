@@ -25,12 +25,16 @@ public static class ProblemCodes
     public const string InvalidAmount = "invalid-amount";
     public const string SameAccount = "same-account";
     public const string UnbalancedEntry = "unbalanced-entry";
+    public const string EntryNotReversible = "entry-not-reversible";
 
     // Request-shape rules
     public const string IdempotencyKeyRequired = "idempotency-key-required";
     public const string IdempotencyKeyReuse = "idempotency-key-reuse";
     public const string ConcurrentUpdate = "concurrent-update";
     public const string InvalidSandboxSecret = "invalid-sandbox-secret";
+
+    // Webhooks
+    public const string TooManyWebhooks = "too-many-webhooks";
 
     public const string RateLimited = "rate-limited";
     public const string Internal = "internal";

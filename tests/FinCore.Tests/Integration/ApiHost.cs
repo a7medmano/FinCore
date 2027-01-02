@@ -1,6 +1,8 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using FinCore.Api.Application;
 using FinCore.Api.Contracts;
+using FinCore.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -39,6 +41,9 @@ public sealed class ApiHost : IAsyncLifetime
 
     public PostgresFixture Postgres { get; }
 
+    /// <summary>Stands in for every receiver a test registers.</summary>
+    public WebhookStub Webhooks { get; } = new();
+
     private long TransferFeeMinor { get; }
 
     public ApiFactory Factory { get; private set; } = null!;
@@ -52,7 +57,7 @@ public sealed class ApiHost : IAsyncLifetime
             return Task.CompletedTask;
         }
 
-        Factory = new ApiFactory(Postgres.ConnectionString!, TransferFeeMinor);
+        Factory = new ApiFactory(Postgres.ConnectionString!, TransferFeeMinor, Webhooks);
         Client = Factory.CreateClient();
         return Task.CompletedTask;
     }
@@ -172,6 +177,77 @@ public sealed class ApiHost : IAsyncLifetime
         }
 
         return await client.SendAsync(request);
+    }
+
+    public async Task<HttpResponseMessage> ReverseRawAsync(
+        Session session,
+        string reference,
+        string? idempotencyKey,
+        string? reason = "customer asked for a refund")
+    {
+        using var client = Authorized(session.Token);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/transfers/{reference}/reverse")
+        {
+            Content = JsonContent.Create(new { reason }),
+        };
+
+        if (idempotencyKey is not null)
+        {
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
+        }
+
+        return await client.SendAsync(request);
+    }
+
+    public async Task<TransactionListResponse> ListTransactionsAsync(Session session, string? query = null)
+    {
+        using var client = Authorized(session.Token);
+        var response = await client.GetAsync("/api/v1/transactions" + (query ?? string.Empty));
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<TransactionListResponse>(Json))!;
+    }
+
+    public async Task<PostingResponse> GetPostingAsync(Session session, string reference)
+    {
+        using var client = Authorized(session.Token);
+        var response = await client.GetAsync($"/api/v1/transfers/{reference}");
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<PostingResponse>(Json))!;
+    }
+
+    /// <summary>
+    /// Drains the queue by calling the same round the background loop calls, until nothing is due.
+    /// One round is not enough: the dispatcher claims a batch, and the other tests in this
+    /// collection have left their own events in the same database.
+    /// </summary>
+    public async Task<int> DispatchWebhooksAsync()
+    {
+        var dispatcher = Factory.Services.GetRequiredService<WebhookDispatcher>();
+        int total = 0;
+
+        for (int round = 0; round < 50; round++)
+        {
+            int handled = await dispatcher.DispatchDueAsync(CancellationToken.None);
+            total += handled;
+
+            if (handled == 0)
+            {
+                break;
+            }
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// Pulls every pending event into the present, so a retry test does not wait out the backoff.
+    /// </summary>
+    public async Task MakeWebhookEventsDueAsync()
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await dbContext.Database.ExecuteSqlRawAsync(
+            "UPDATE \"WebhookEvents\" SET \"NextAttemptAt\" = now() - interval '1 second' WHERE \"Status\" = 'Pending'");
     }
 
     /// <summary>Grants the Admin role, then signs in again so the new token carries the claim.</summary>

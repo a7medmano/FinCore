@@ -135,7 +135,7 @@ grep -rn 'RequireAuthorization|AllowAnonymous' src/**/Endpoints/*.cs
 | Secrets in the repository | None. `.env` and `.env.*` are ignored; every setting has an empty or placeholder value in `appsettings.json` and a documented name in `.env.example`. The only literal secrets in the tree are test fixtures (`unit-test-signing-key-…`, `integration-sandbox-secret`), which never reach a deployment. |
 | Known-vulnerable dependencies | None, in any project of the solution, transitive packages included. |
 | Authorization coverage | Every mutating route carries `RequireAuthorization` at group level; the anonymous surface is the auth endpoints, the public catalogue reads and health. The admin matrix test calls every admin route twice — once with an admin token (must succeed) and once with a customer token (must be `403`). |
-| CORS | Locked to `Cors:AllowedOrigins` from configuration, no wildcard, no `AllowAnyOrigin`. |
+| CORS | Locked to `Cors:AllowedOrigins` from configuration, no wildcard, no `AllowAnyOrigin`. The deployed list is the Angular dev server (`http://localhost:4200`) and the deployed client (`https://fincore-web-alpha.vercel.app`); anything else gets a preflight with no `Access-Control-Allow-Origin`. |
 | Token validation | Issuer, audience and signing key are all validated; the signing key has an enforced minimum length and production refuses to start without one. |
 | Sandbox secret | Compared in constant time (`CryptographicOperations.FixedTimeEquals`); when the secret is not configured the endpoints are unavailable rather than open. |
 | Build output | `bin/` and `obj/` are not tracked. |

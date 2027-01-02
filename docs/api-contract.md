@@ -42,6 +42,7 @@ token is contained at the cost of one sign-in.
 | --- | --- | --- | --- |
 | POST | `/api/v1/accounts` | Bearer | Open a wallet in a currency (201) |
 | GET | `/api/v1/accounts` | Bearer | List your wallets (200) |
+| GET | `/api/v1/accounts/lookup` | Bearer | Find a wallet by code or by its owner's email (200) |
 | GET | `/api/v1/accounts/{accountId}` | Bearer | Read one wallet (200) |
 | GET | `/api/v1/accounts/{accountId}/statement` | Bearer | Page through its ledger lines (200) |
 
@@ -80,10 +81,34 @@ GET /api/v1/accounts/{id}/statement?limit=2&before=01a2…
 `limit` is 1–100 (default 20). `nextCursor` is the `lineId` to pass as `before` for the next page;
 `null` means the statement is exhausted.
 
+### Finding the wallet to send to
+
+A person knows their friend's email, not a UUID. `GET /api/v1/accounts/lookup` takes **exactly one**
+of `code` or `email`, both exact matches, and answers with the wallets it found:
+
+```json
+GET /api/v1/accounts/lookup?email=sara@fincore.dev
+
+200
+{"wallets":[
+  {"accountId":"01a2…","code":"ACC-EGP-099334","currency":"EGP","ownerName":"Sara Hassan","isSelf":false},
+  {"accountId":"01a3…","code":"ACC-USD-772011","currency":"USD","ownerName":"Sara Hassan","isSelf":false}
+]}
+```
+
+- `accountId` is included because it is what `POST /api/v1/transfers` takes. **No balance is
+  returned**: how much someone holds is their business, not the sender's.
+- An email can own one wallet per currency, so the answer is a list.
+- System accounts (settlement, fees) are never findable.
+- No code or email: `400 validation-failed`. Both: the same. Nothing found: `404 not-found`.
+- The lookup is exact-match on purpose. There is no partial search and no "list customers" call:
+  that would turn a wallet into a directory.
+
 ## 3. Transfers
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
+| POST | `/api/v1/transfers/preview` | Bearer | What a transfer would cost, without moving anything (200) |
 | POST | `/api/v1/transfers` | Bearer + `Idempotency-Key` | Move money between two wallets (201 new, 200 replay) |
 | GET | `/api/v1/transfers/{reference}` | Bearer | Read one posting with every line (200) |
 | POST | `/api/v1/transfers/{reference}/reverse` | Bearer + `Idempotency-Key` | Undo a posting (201 new, 200 replay) |
@@ -118,6 +143,31 @@ Idempotency-Key: live-1798479401
    {"accountId":"01a2…","direction":"Credit","amountMinor":250,"balanceAfterMinor":250,"currency":"EGP"}
  ]}
 ```
+
+### Preview
+
+Before sending, a client needs the total. `POST /api/v1/transfers/preview` takes the same body as a
+transfer and answers with the arithmetic, without moving anything:
+
+```json
+POST /api/v1/transfers/preview
+{"fromAccountId":"01a2…","toAccountId":"01a3…","amountMinor":10000,"currency":"EGP"}
+
+200
+{"fromAccountId":"01a2…","toAccountId":"01a3…","fromCode":"ACC-EGP-099334","toCode":"ACC-EGP-551207",
+ "toOwnerName":"Sara Hassan","amountMinor":10000,"feeMinor":250,"totalMinor":10250,
+ "currency":"EGP","fromBalanceMinor":2375000,"sufficientFunds":true}
+```
+
+- `totalMinor` is `amountMinor + feeMinor`: what actually leaves the wallet.
+- `sufficientFunds` is a comparison against the balance at the moment of the call, **not a
+  reservation**. Nothing is held and nothing is locked, so the transfer itself can still answer
+  `409 insufficient-funds` if the balance moves in between. A client should show the total and let
+  the transfer be the authority.
+- Insufficient funds is a `200` with `sufficientFunds: false`, because "you are 150 short" is the
+  useful thing to show. Everything else the transfer would refuse - a frozen wallet, mixed
+  currencies, someone else's wallet - is refused here with the same code.
+- No `Idempotency-Key` is needed: a read has nothing to make idempotent.
 
 ### Reversals
 
@@ -292,3 +342,5 @@ the event is `Failed` and keeps the last error, and `redeliver` puts it back in 
 5. A reversal never deletes anything: the original stays, marked `Reversed`, and the two entries
    point at each other.
 6. A webhook is delivered at least once and carries an id to dedupe on.
+7. A preview is an estimate at the instant it was asked. The transfer is the authority; only its
+   `201` means money moved.

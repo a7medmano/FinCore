@@ -8,10 +8,18 @@ namespace FinCore.Api.Application;
 
 public sealed record StatementPage(Account Account, IReadOnlyList<StatementLineResponse> Items, Guid? NextCursor);
 
+/// <summary>
+/// One wallet as the outside world may see it: who it belongs to and what it holds, never how much.
+/// </summary>
+public sealed record AccountLookupRow(Guid AccountId, string Code, string Currency, string OwnerName, bool IsSelf);
+
 /// <summary>Wallets and their statements. No money moves here: that is <see cref="LedgerService"/>.</summary>
 public sealed class AccountService(AppDbContext dbContext, ILogger<AccountService> logger)
 {
     public const int MaxStatementPageSize = 100;
+
+    /// <summary>An email can own one wallet per currency; this bounds the answer.</summary>
+    public const int MaxLookupRows = 20;
 
     /// <summary>
     /// One wallet per currency per customer. Opening a currency twice returns the wallet that
@@ -134,6 +142,59 @@ public sealed class AccountService(AppDbContext dbContext, ILogger<AccountServic
             .ToList();
 
         return new StatementPage(account, items, hasMore ? page[^1].Id : null);
+    }
+
+    /// <summary>
+    /// Finds a wallet to send money to, by its code or by its owner's email.
+    ///
+    /// This is the step that makes a transfer a product flow instead of an integration: a person
+    /// knows their friend's email, not a UUID. It is deliberately narrow - an exact code or an
+    /// exact email, never a fragment, never a list of everybody - and it answers with the wallet's
+    /// code, currency and owner name only. Balances are the owner's business.
+    /// </summary>
+    public async Task<(IReadOnlyList<AccountLookupRow>? Rows, string? Error)> LookupAsync(
+        Guid callerId,
+        string? code,
+        string? email,
+        CancellationToken cancellationToken)
+    {
+        bool byCode = !string.IsNullOrWhiteSpace(code);
+        bool byEmail = !string.IsNullOrWhiteSpace(email);
+
+        if (byCode == byEmail)
+        {
+            return (null, ProblemCodes.ValidationFailed);
+        }
+
+        var query =
+            from account in dbContext.Accounts.AsNoTracking()
+            join owner in dbContext.Users.AsNoTracking() on account.UserId equals owner.Id
+            where account.Status != AccountStatus.Closed && !account.IsSystem
+            select new { account, owner };
+
+        if (byCode)
+        {
+            string needle = code!.Trim().ToUpperInvariant();
+            query = query.Where(row => row.account.Code == needle);
+        }
+        else
+        {
+            string needle = email!.Trim().ToLowerInvariant();
+            query = query.Where(row => row.owner.Email == needle);
+        }
+
+        var rows = await query
+            .OrderBy(row => row.account.Code)
+            .Take(MaxLookupRows)
+            .Select(row => new AccountLookupRow(
+                row.account.Id,
+                row.account.Code,
+                row.account.Currency,
+                row.owner.FullName,
+                row.account.UserId == callerId))
+            .ToListAsync(cancellationToken);
+
+        return rows.Count == 0 ? (null, ProblemCodes.NotFound) : (rows, null);
     }
 
     public static AccountResponse ToResponse(Account account) => new(

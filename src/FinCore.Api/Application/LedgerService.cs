@@ -13,6 +13,23 @@ public sealed record LedgerOutcome(JournalEntry Entry, bool Replayed, long FeeMi
 /// <summary>What a reversal did: the entry it wrote and the entry it undid.</summary>
 public sealed record ReversalOutcome(JournalEntry Reversal, JournalEntry Original, bool Replayed);
 
+/// <summary>
+/// What a transfer would cost. <c>SufficientFunds</c> is a comparison against the balance at the
+/// moment of the call, not a reservation: nothing is held, so the transfer itself can still fail.
+/// </summary>
+public sealed record TransferPreview(
+    Guid FromAccountId,
+    Guid ToAccountId,
+    string FromCode,
+    string ToCode,
+    string? ToOwnerName,
+    long AmountMinor,
+    long FeeMinor,
+    long TotalMinor,
+    string Currency,
+    long FromBalanceMinor,
+    bool SufficientFunds);
+
 /// <summary>One row of the customer's feed, with the references a client can actually use.</summary>
 public sealed record TransactionRow(JournalEntry Entry, string? ReversalOf, string? ReversedBy);
 
@@ -224,20 +241,9 @@ public sealed class LedgerService(
             }
         }
 
-        long feeMinor = chargeFee ? _options.TransferFeeMinor : 0;
-        Guid? feeAccountId = null;
-        if (feeMinor > 0)
-        {
-            feeAccountId = await FindSystemAccountIdAsync(_options.FeeAccountCode, normalisedCurrency, cancellationToken);
-            if (feeAccountId is null)
-            {
-                logger.LogWarning(
-                    "Fee account {Code}-{Currency} is missing; posting without a fee.",
-                    _options.FeeAccountCode,
-                    normalisedCurrency);
-                feeMinor = 0;
-            }
-        }
+        var (feeMinor, feeAccountId) = chargeFee
+            ? await ResolveTransferFeeAsync(normalisedCurrency, cancellationToken)
+            : (0L, (Guid?)null);
 
         var ids = new List<Guid> { debitAccountId, creditAccountId };
         if (feeAccountId is not null)
@@ -343,6 +349,118 @@ public sealed class LedgerService(
         }
 
         return (new LedgerOutcome(entry, Replayed: false, feeMinor), null);
+    }
+
+    /// <summary>
+    /// The fee a transfer in this currency will charge, and the account that keeps it. Zero when
+    /// the fee account for the currency is missing, because a transfer that cannot pay its fee
+    /// still has to move the money. Shared with the preview so the number a client shows and the
+    /// number the ledger charges are the same number.
+    /// </summary>
+    private async Task<(long FeeMinor, Guid? FeeAccountId)> ResolveTransferFeeAsync(
+        string currency,
+        CancellationToken cancellationToken)
+    {
+        long feeMinor = _options.TransferFeeMinor;
+        if (feeMinor <= 0)
+        {
+            return (0L, null);
+        }
+
+        var feeAccountId = await FindSystemAccountIdAsync(_options.FeeAccountCode, currency, cancellationToken);
+        if (feeAccountId is null)
+        {
+            logger.LogWarning(
+                "Fee account {Code}-{Currency} is missing; posting without a fee.",
+                _options.FeeAccountCode,
+                currency);
+
+            return (0L, null);
+        }
+
+        return (feeMinor, feeAccountId);
+    }
+
+    /// <summary>
+    /// What a transfer would cost, without moving anything. It reads and never writes: no row is
+    /// locked, no balance changes, and the answer is only true at the instant it was asked - which
+    /// is why the response carries the balance it compared against rather than a promise.
+    /// </summary>
+    public async Task<(TransferPreview? Preview, string? Error)> PreviewAsync(
+        Guid userId,
+        Guid fromAccountId,
+        Guid toAccountId,
+        long amountMinor,
+        string currency,
+        CancellationToken cancellationToken)
+    {
+        if (amountMinor <= 0)
+        {
+            return (null, ProblemCodes.InvalidAmount);
+        }
+
+        if (fromAccountId == toAccountId)
+        {
+            return (null, ProblemCodes.SameAccount);
+        }
+
+        string normalisedCurrency;
+        try
+        {
+            normalisedCurrency = Money.Normalise(currency);
+        }
+        catch (DomainException)
+        {
+            return (null, ProblemCodes.ValidationFailed);
+        }
+
+        var from = await dbContext.Accounts.AsNoTracking()
+            .SingleOrDefaultAsync(account => account.Id == fromAccountId && account.UserId == userId, cancellationToken);
+
+        if (from is null)
+        {
+            return (null, ProblemCodes.NotFound);
+        }
+
+        var to = await dbContext.Accounts.AsNoTracking()
+            .SingleOrDefaultAsync(account => account.Id == toAccountId && account.UserId != null, cancellationToken);
+
+        if (to is null)
+        {
+            return (null, ProblemCodes.NotFound);
+        }
+
+        if (!string.Equals(from.Currency, normalisedCurrency, StringComparison.Ordinal)
+            || !string.Equals(to.Currency, normalisedCurrency, StringComparison.Ordinal))
+        {
+            return (null, ProblemCodes.CurrencyMismatch);
+        }
+
+        if (from.Status != AccountStatus.Active || to.Status != AccountStatus.Active)
+        {
+            return (null, ProblemCodes.AccountNotActive);
+        }
+
+        var (feeMinor, _) = await ResolveTransferFeeAsync(normalisedCurrency, cancellationToken);
+        long totalMinor = checked(amountMinor + feeMinor);
+
+        string? toOwnerName = await dbContext.Users.AsNoTracking()
+            .Where(user => user.Id == to.UserId)
+            .Select(user => user.FullName)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return (new TransferPreview(
+            from.Id,
+            to.Id,
+            from.Code,
+            to.Code,
+            toOwnerName,
+            amountMinor,
+            feeMinor,
+            totalMinor,
+            normalisedCurrency,
+            from.BalanceMinor,
+            from.BalanceMinor >= totalMinor), null);
     }
 
     /// <summary>

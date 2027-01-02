@@ -40,6 +40,36 @@ public sealed record TransferResponse(
     bool Replayed,
     string Status);
 
+/// <summary>
+/// A wallet as the outside world sees it. The account id is included because it is what the
+/// transfer endpoint takes; the balance is not, because it is not the caller's business.
+/// </summary>
+public sealed record AccountLookupResponse(
+    Guid AccountId,
+    string Code,
+    string Currency,
+    string OwnerName,
+    bool IsSelf);
+
+public sealed record AccountLookupListResponse(IReadOnlyList<AccountLookupResponse> Wallets);
+
+/// <summary>
+/// The cost of a transfer before it is sent: what leaves the wallet, what the fee is, and what the
+/// total is. <c>SufficientFunds</c> is a comparison, not a reservation.
+/// </summary>
+public sealed record TransferPreviewResponse(
+    Guid FromAccountId,
+    Guid ToAccountId,
+    string FromCode,
+    string ToCode,
+    string? ToOwnerName,
+    long AmountMinor,
+    long FeeMinor,
+    long TotalMinor,
+    string Currency,
+    long FromBalanceMinor,
+    bool SufficientFunds);
+
 public sealed record MoneyRequest(
     [property: Range(1, long.MaxValue, ErrorMessage = "The amount must be at least 1 minor unit.")] long AmountMinor,
     [property: MaxLength(280)] string? Description);

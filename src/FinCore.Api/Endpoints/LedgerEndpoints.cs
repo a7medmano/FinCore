@@ -84,6 +84,38 @@ public static class LedgerEndpoints
         .Produces<List<AccountResponse>>()
         .ProducesProblem(StatusCodes.Status401Unauthorized);
 
+        app.MapGet("/api/v1/accounts/lookup", async (
+            string? code,
+            string? email,
+            HttpContext http,
+            AccountService accounts,
+            CancellationToken ct) =>
+        {
+            if (RequireUser(http, out var userId) is { } unauthorized)
+            {
+                return unauthorized;
+            }
+
+            var (rows, error) = await accounts.LookupAsync(userId, code, email, ct);
+            if (error is not null)
+            {
+                return ProblemMapping.ToResult(http, error);
+            }
+
+            return Results.Ok(new AccountLookupListResponse(rows!
+                .Select(row => new AccountLookupResponse(
+                    row.AccountId, row.Code, row.Currency, row.OwnerName, row.IsSelf))
+                .ToList()));
+        })
+        .WithTags("Accounts")
+        .WithName("LookupAccount")
+        .WithSummary("Find a wallet to send money to, by its code or by its owner's email")
+        .RequireAuthorization()
+        .RequireRateLimiting(RateLimitingExtensions.ReadPolicy)
+        .Produces<AccountLookupListResponse>()
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
         app.MapGet("/api/v1/accounts/{accountId:guid}", async (
             Guid accountId,
             HttpContext http,
@@ -146,6 +178,57 @@ public static class LedgerEndpoints
 
     private static void MapTransfers(IEndpointRouteBuilder app)
     {
+        app.MapPost("/api/v1/transfers/preview", async (
+            TransferRequest request,
+            HttpContext http,
+            LedgerService ledger,
+            CancellationToken ct) =>
+        {
+            if (Validation.Validate(request, http) is { } invalid)
+            {
+                return invalid;
+            }
+
+            if (RequireUser(http, out var userId) is { } unauthorized)
+            {
+                return unauthorized;
+            }
+
+            var (preview, error) = await ledger.PreviewAsync(
+                userId,
+                request.FromAccountId,
+                request.ToAccountId,
+                request.AmountMinor,
+                request.Currency,
+                ct);
+
+            if (error is not null)
+            {
+                return ProblemMapping.ToResult(http, error);
+            }
+
+            return Results.Ok(new TransferPreviewResponse(
+                preview!.FromAccountId,
+                preview.ToAccountId,
+                preview.FromCode,
+                preview.ToCode,
+                preview.ToOwnerName,
+                preview.AmountMinor,
+                preview.FeeMinor,
+                preview.TotalMinor,
+                preview.Currency,
+                preview.FromBalanceMinor,
+                preview.SufficientFunds));
+        })
+        .WithTags("Transfers")
+        .WithName("PreviewTransfer")
+        .WithSummary("What a transfer would cost, without moving anything")
+        .RequireAuthorization()
+        .RequireRateLimiting(RateLimitingExtensions.ReadPolicy)
+        .Produces<TransferPreviewResponse>()
+        .ProducesProblem(StatusCodes.Status400BadRequest)
+        .ProducesProblem(StatusCodes.Status409Conflict);
+
         app.MapPost("/api/v1/transfers", async (
             TransferRequest request,
             HttpContext http,

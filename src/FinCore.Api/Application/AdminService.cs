@@ -101,6 +101,12 @@ public sealed class AdminService(AppDbContext dbContext, TimeProvider timeProvid
             return (null, exception is AccountNotActiveException ? ProblemCodes.AccountNotActive : ProblemCodes.ValidationFailed);
         }
 
+        WebhookPublisher.PublishAccountStatus(
+            dbContext,
+            timeProvider,
+            account,
+            freeze ? WebhookEventTypes.AccountFrozen : WebhookEventTypes.AccountUnfrozen);
+
         string? ownerEmail = account.UserId is null
             ? null
             : await dbContext.Users.AsNoTracking()

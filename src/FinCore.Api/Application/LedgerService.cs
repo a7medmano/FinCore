@@ -307,6 +307,10 @@ public sealed class LedgerService(
 
         dbContext.JournalEntries.Add(entry);
 
+        // The event joins the same SaveChanges as the posting, so there is no window where the
+        // money moved and the notification does not exist, or the reverse.
+        WebhookPublisher.PublishJournal(dbContext, timeProvider, entry, userId, feeMinor);
+
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -549,6 +553,13 @@ public sealed class LedgerService(
 
         original.MarkReversed(reversal.Id);
         dbContext.JournalEntries.Add(reversal);
+        WebhookPublisher.PublishJournal(
+            dbContext,
+            timeProvider,
+            reversal,
+            original.UserId ?? userId,
+            feeMinor: 0,
+            reversalOf: original.Reference);
 
         try
         {

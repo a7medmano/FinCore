@@ -34,6 +34,8 @@ public static class ProblemMapping
             "The posting was refused because its two sides did not match."),
         ProblemCodes.EntryNotReversible => Problems.Create(http, StatusCodes.Status409Conflict, code,
             "This posting is already reversed, or it is a reversal itself."),
+        ProblemCodes.TooManyWebhooks => Problems.Create(http, StatusCodes.Status409Conflict, code,
+            "This account has reached the number of webhook endpoints it may register. Delete one first."),
         ProblemCodes.ServiceUnavailable => Problems.Create(http, StatusCodes.Status503ServiceUnavailable, code,
             "A system account is missing, so this operation is unavailable."),
         ProblemCodes.ValidationFailed => Problems.Create(http, StatusCodes.Status400BadRequest, code,

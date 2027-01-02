@@ -33,6 +33,9 @@ public static class ProblemCodes
     public const string ConcurrentUpdate = "concurrent-update";
     public const string InvalidSandboxSecret = "invalid-sandbox-secret";
 
+    // Webhooks
+    public const string TooManyWebhooks = "too-many-webhooks";
+
     public const string RateLimited = "rate-limited";
     public const string Internal = "internal";
     public const string ServiceUnavailable = "service-unavailable";

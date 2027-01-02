@@ -45,6 +45,7 @@ public static class Problems
         ProblemCodes.IdempotencyKeyReuse => "Idempotency key reused with a different request",
         ProblemCodes.ConcurrentUpdate => "The account changed while this request ran",
         ProblemCodes.InvalidSandboxSecret => "Invalid sandbox secret",
+        ProblemCodes.TooManyWebhooks => "Too many webhook endpoints",
         ProblemCodes.RateLimited => "Too many requests",
         _ => "Request could not be completed",
     };
